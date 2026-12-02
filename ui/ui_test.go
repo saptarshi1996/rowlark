@@ -159,16 +159,35 @@ func TestViewsAndQueries(t *testing.T) {
 
 func TestSidebarSearchAndDialogs(t *testing.T) {
 	s := newTestApp(t)
-	if got := s.children(""); len(got) != 4 {
-		t.Fatal(got)
+	conns := func() (n int) {
+		for _, x := range s.nodes() {
+			if x.db == "" {
+				n++
+			}
+		}
+		return n
+	}
+	if conns() != 4 {
+		t.Fatal(s.nodes())
+	}
+	before := len(s.nodes())
+	s.choose(node{conn: "local-mysql8"})
+	if len(s.nodes()) != before+1 {
+		t.Fatal("did not expand")
+	}
+	s.tree.Resize(fyne.NewSize(260, 600))
+	s.tree.Select(0) // closes local-postgres
+	if len(s.nodes()) >= before {
+		t.Fatal("did not collapse")
 	}
 	s.filter.SetText("refunds")
-	if got := s.children("shop-production/shop"); len(got) != 1 {
+	got := s.nodes()
+	if len(got) != 3 || got[2].table != "refunds" {
 		t.Fatal(got)
 	}
-	s.tree.Select("shop-production/shop/refunds")
+	s.choose(got[2])
 	if s.current().table != "refunds" {
-		t.Fatal("tree open")
+		t.Fatal("not opened")
 	}
 	if len(s.search("MARIADB")) != 2 {
 		t.Fatal("search")

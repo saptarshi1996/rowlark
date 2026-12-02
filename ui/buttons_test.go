@@ -30,7 +30,7 @@ func find[T fyne.CanvasObject](o fyne.CanvasObject) (out []T) {
 
 func press(t *testing.T, root fyne.CanvasObject, text string) {
 	t.Helper()
-	for _, b := range find[*widget.Button](root) {
+	for _, b := range find[*button](root) {
 		if b.Text == text {
 			test.Tap(b)
 			return
@@ -109,13 +109,14 @@ func TestDialogsConfirm(t *testing.T) {
 	s := newTestApp(t)
 	overlay := func() fyne.CanvasObject { return s.win.Canvas().Overlays().Top() }
 	s.newConnection()
-	entries := find[*widget.Entry](overlay())
-	engine := find[*widget.RadioGroup](overlay())[0]
-	engine.SetSelected("MySQL")
-	engine.SetSelected("PostgreSQL")
+	test.Tap(s.form.pills["MySQL"])
+	if s.form.port.Text != "3306" {
+		t.Fatal("port", s.form.port.Text)
+	}
+	test.Tap(s.form.pills["PostgreSQL"])
 	press(t, overlay(), "Add sample")
 	if s.current().conn != "my-database" {
-		t.Fatal(s.current().conn, len(entries))
+		t.Fatal(s.current().conn)
 	}
 	s.newConnection()
 	press(t, overlay(), "Add sample") // same name again
@@ -137,12 +138,14 @@ func TestDialogsConfirm(t *testing.T) {
 	in.OnSubmitted("")
 	s.quickOpen()
 	press(t, overlay(), "Close")
+	s.confirm("why", "drop x", func() {})
+	press(t, overlay(), "×")
 	s.review()
 	s.commit()
 
-	th := rowTheme{}
+	th := newTheme()
 	if th.Color(theme.ColorNameSuccess, theme.VariantLight) == nil || th.Icon(theme.IconNameCancel) == nil ||
-		th.Size(theme.SizeNamePadding) == 0 || th.Color(theme.ColorNameWarning, 0) != colWarn {
+		th.Size(theme.SizeNameText) != 13 || th.Color(theme.ColorNameWarning, 0) != colWarn {
 		t.Fatal("theme")
 	}
 }

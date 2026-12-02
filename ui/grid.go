@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	headH    = float32(34)
-	rowH     = float32(28)
+	headH    = float32(38)
+	rowH     = float32(30)
 	gutterW  = float32(52)
-	textSize = float32(12.5)
+	textSize = float32(13)
 	maxCell  = 200 // runes of one cell ever laid out; huge values are truncated
 )
 
@@ -57,7 +57,7 @@ func newGrid(t *model.Table, rows []*model.Row) *grid {
 		case c.Name == "email":
 			w = 220
 		case c.Type == "timestamptz":
-			w = 190
+			w = 220
 		case c.Name == "name":
 			w = 160
 		case c.Type == "bigint":
@@ -340,6 +340,13 @@ func (r *gridRenderer) text(s string, x, y, w, h float32, c color.Color, right b
 	t.Move(fyne.NewPos(px, y+(h-size.Height)/2))
 	t.Resize(size)
 	r.objects = append(r.objects, t)
+	if style.Bold { // see label(): the system font has no selectable bold
+		again := canvas.NewText(s, c)
+		again.TextSize, again.TextStyle = textSize, style
+		again.Move(fyne.NewPos(px+0.4, t.Position().Y))
+		again.Resize(size)
+		r.objects = append(r.objects, again)
+	}
 }
 
 func (r *gridRenderer) build() {
@@ -373,7 +380,7 @@ func (r *gridRenderer) build() {
 			if x+w > gutterW && x < size.Width {
 				v := row.Get(ci)
 				var fg color.Color = colText
-				style := fyne.TextStyle{}
+				style := fyne.TextStyle{Monospace: col.Type == "timestamptz" || col.Type == "date"}
 				if v.Null || v.Default {
 					fg, style.Italic = colFaint, true
 				}
@@ -396,11 +403,11 @@ func (r *gridRenderer) build() {
 					p := fyne.NewPos(x, y)
 					editAt, editW = &p, w
 				}
-				r.rect(x+w-1, y, 1, rowH, colLine)
+				r.rect(x+w-1, y, 1, rowH, colRowLine)
 			}
 			x += w
 		}
-		r.rect(0, y+rowH-1, size.Width, 1, colLine)
+		r.rect(0, y+rowH-1, size.Width, 1, colRowLine)
 		r.rect(0, y, gutterW, rowH-1, colSide)
 		label := strconv.Itoa(ri + 1)
 		if row.New {

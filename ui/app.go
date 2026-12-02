@@ -45,7 +45,10 @@ type App struct {
 	cur   int
 	seq   int
 
-	tree     *widget.Tree
+	tree     *widget.List
+	open     map[string]bool // which connections and databases are expanded
+	footer   *canvas.Text
+	form     *connForm
 	filter   *widget.Entry
 	tabbar   *fyne.Container
 	body     *fyne.Container
@@ -53,24 +56,28 @@ type App struct {
 	grid     *grid
 	editor   *sqlEntry
 	pending  *fyne.Container
-	rowCount *widget.Label
+	rowCount *canvas.Text
 	lastMenu *fyne.Menu // the open right-click menu
 }
 
 // New builds the window on sample data.
 func New(a fyne.App) *App {
-	a.Settings().SetTheme(rowTheme{})
-	s := &App{fyne: a, win: a.NewWindow("Rowlark"), conns: model.SampleConnections(), data: map[string]*model.Table{}}
-	s.tabbar = container.NewHBox()
+	a.Settings().SetTheme(newTheme())
+	s := &App{fyne: a, win: a.NewWindow("Rowlark"), conns: model.SampleConnections(), data: map[string]*model.Table{},
+		open: map[string]bool{"local-postgres/": true, "local-postgres/rowlark_test": true}}
+	s.tabbar = hbox(2)
 	s.body = container.NewStack()
 	s.message = canvas.NewText("Sample data: not connected to any database.", colMuted)
 	s.message.TextSize = 12
 
-	top := panel(colPanel, container.NewHBox(layout.NewSpacer(), widget.NewButton("Open anywhere  ⌘K", s.quickOpen)))
-	main := container.NewBorder(panel(colSide, container.NewHScroll(s.tabbar)), nil, nil, nil, s.body)
-	split := container.NewHSplit(s.sidebar(), main)
-	split.Offset = 0.22
-	s.win.SetContent(container.NewBorder(top, panel(colPanel, container.NewPadded(s.message)), nil, nil, split))
+	quick := newButton("Open anywhere   ⌘K", lookGhost, s.quickOpen)
+	quick.look.stroke = colLine
+	top := vbox(0, bar(colPanel, 44, hbox(0, layout.NewSpacer(), quick)), line())
+	tabs := container.NewHScroll(pad(6, 0, 10, 10, s.tabbar))
+	main := container.NewBorder(vbox(0, container.NewStack(canvas.NewRectangle(colSide), tabs), line()), nil, nil, nil, s.body)
+	side := container.NewBorder(nil, nil, nil, line(), s.sidebar())
+	s.win.SetContent(container.NewStack(canvas.NewRectangle(colBg),
+		container.NewBorder(top, vbox(0, line(), bar(colPanel, 28, s.message)), side, nil, main)))
 	s.win.Resize(fyne.NewSize(1180, 740))
 
 	cmd := func(key fyne.KeyName, f func()) {
@@ -86,10 +93,6 @@ func New(a fyne.App) *App {
 
 func (s *App) Run() { s.win.ShowAndRun() }
 
-func panel(bg colorT, o fyne.CanvasObject) fyne.CanvasObject {
-	return container.NewStack(canvas.NewRectangle(bg), o)
-}
-
 func (s *App) say(msg string, bad bool) {
 	s.message.Text, s.message.Color = msg, colMuted
 	if bad {
@@ -103,88 +106,17 @@ func (s *App) conn(name string) model.Connection {
 	return s.conns[max(i, 0)]
 }
 
+func dataKey(conn, db, name string) string { return conn + "\x00" + db + "\x00" + name }
+
 func (s *App) tableData(conn, db, name string) *model.Table {
-	key := conn + "\x00" + db + "\x00" + name
+	key := dataKey(conn, db, name)
 	if s.data[key] == nil {
 		s.data[key] = model.SampleTable(name)
 	}
 	return s.data[key]
 }
 
-// ---------- sidebar ----------
-
-// Tree ids are the path joined by "/": connection, database, table.
-func (s *App) children(id string) []string {
-	needle := strings.ToLower(strings.TrimSpace(s.filter.Text))
-	match := func(parts ...string) bool {
-		return needle == "" || strings.Contains(strings.ToLower(strings.Join(parts, " ")), needle)
-	}
-	var out []string
-	parts := strings.Split(id, "/")
-	for _, c := range s.conns {
-		for _, d := range c.Databases {
-			for _, t := range d.Tables {
-				if !match(c.Name, d.Name, t) {
-					continue
-				}
-				var child string
-				switch {
-				case id == "":
-					child = c.Name
-				case len(parts) == 1 && parts[0] == c.Name:
-					child = id + "/" + d.Name
-				case len(parts) == 2 && parts[0] == c.Name && parts[1] == d.Name:
-					child = id + "/" + t
-				default:
-					continue
-				}
-				if !slices.Contains(out, child) {
-					out = append(out, child)
-				}
-			}
-		}
-	}
-	return out
-}
-
-func (s *App) sidebar() fyne.CanvasObject {
-	s.filter = widget.NewEntry()
-	s.filter.SetPlaceHolder("Filter everything")
-	s.tree = widget.NewTree(
-		s.children,
-		func(id string) bool { return strings.Count(id, "/") < 2 },
-		func(bool) fyne.CanvasObject { return widget.NewLabel("") },
-		func(id string, _ bool, o fyne.CanvasObject) {
-			parts := strings.Split(id, "/")
-			text := parts[len(parts)-1]
-			if len(parts) == 1 {
-				text += "   " + s.conn(text).Version
-			}
-			o.(*widget.Label).SetText(text)
-		},
-	)
-	s.tree.OnSelected = func(id string) {
-		if p := strings.Split(id, "/"); len(p) == 3 {
-			s.OpenTable(p[0], p[1], p[2])
-		} else {
-			s.tree.ToggleBranch(id)
-			s.tree.Unselect(id)
-		}
-	}
-	s.filter.OnChanged = func(text string) {
-		if text != "" {
-			s.tree.OpenAllBranches()
-		}
-		s.tree.Refresh()
-	}
-	s.tree.OpenBranch("local-postgres")
-	s.tree.OpenBranch("local-postgres/rowlark_test")
-	add := widget.NewButton("+", s.newConnection)
-	return panel(colSide, container.NewBorder(
-		container.NewPadded(container.NewBorder(nil, nil, nil, add, s.filter)),
-		container.NewPadded(widget.NewLabel(fmt.Sprintf("%d connections", len(s.conns)))),
-		nil, nil, s.tree))
-}
+func (s *App) databases(conn string) []model.Database { return s.conn(conn).Databases }
 
 // ---------- tabs ----------
 
@@ -243,17 +175,25 @@ func (s *App) renderTabs() {
 		if t.table != "" && s.tableData(t.conn, t.db, t.table).Pending() > 0 {
 			title += " ●"
 		}
-		open := widget.NewButton(title, func() { s.cur = i; s.render() })
-		open.Importance = widget.LowImportance
+		l := look{colClear, colHover, colClear, colMuted}
 		if i == s.cur {
-			open.Importance = widget.MediumImportance
+			l = look{colBg, colBg, colLine, colText}
 		}
-		shut := widget.NewButton("×", func() { s.closeTab(i) })
-		shut.Importance = widget.LowImportance
-		s.tabbar.Add(container.NewHBox(open, shut))
+		open := newButton(title, l, func() { s.cur = i; s.render() })
+		open.bold, open.height = true, 32
+		shut := newButton("×", lookGhost, func() { s.closeTab(i) })
+		shut.height, shut.side = 22, 5
+		back := rect(l.fill, l.stroke, 8)
+		open.look = look{colClear, colClear, colClear, l.text}
+		s.tabbar.Add(container.NewStack(back, hbox(0, open, middle(shut), fixed(6, 1, canvas.NewRectangle(colClear)))))
 	}
-	s.tabbar.Add(widget.NewButton("+", func() { s.newQuery("") }))
+	plus := newButton("+", lookGhost, func() { s.newQuery("") })
+	plus.height, plus.side = 24, 7
+	s.tabbar.Add(middle(plus))
 	s.tabbar.Refresh()
+	s.footer.Text = fmt.Sprintf("%d connections", len(s.conns))
+	s.footer.Refresh()
+	s.tree.Refresh()
 }
 
 // ---------- content ----------
@@ -264,41 +204,46 @@ func (s *App) render() {
 	t := s.current()
 	var content fyne.CanvasObject
 	if t == nil {
-		content = container.NewCenter(widget.NewLabel("No tabs open. Pick a table, or press + for a new query."))
+		content = container.NewCenter(label("No tabs open. Pick a table, or press + for a new query.", 13, colMuted, false, false))
 	} else {
-		var bar []fyne.CanvasObject
+		var left fyne.CanvasObject = hbox(0)
 		if t.table != "" {
+			seg := hbox(2)
 			for v, name := range []string{"Data", "Structure", "SQL"} {
-				b := widget.NewButton(name, func() { t.view = view(v); s.render() })
+				l := lookGhost
 				if view(v) == t.view {
-					b.Importance = widget.HighImportance
+					l = look{colActive, colActive, colClear, colText}
 				}
-				bar = append(bar, b)
+				b := newButton(name, l, func() { t.view = view(v); s.render() })
+				b.height, b.radius, b.side, b.bold = 26, 6, 14, view(v) == t.view
+				seg.Add(b)
 			}
+			left = middle(container.NewStack(rect(colBg, colLine, 8), pad(2, 2, 2, 2, seg)))
 		}
-		left := container.NewHBox(bar...)
+		gap := func(o fyne.CanvasObject) fyne.CanvasObject { return pad(0, 0, 10, 0, o) }
 		var tools fyne.CanvasObject = left
 		switch t.view {
 		case viewData:
 			where := widget.NewEntry()
+			where.TextStyle = fyne.TextStyle{Monospace: true}
 			where.SetPlaceHolder("e.g. plan <> 'free' AND balance > 100")
 			where.SetText(t.where)
 			apply := func() { t.where = where.Text; s.render() }
 			where.OnSubmitted = func(string) { apply() }
-			b := widget.NewButton("Apply", apply)
-			b.Importance = widget.HighImportance
-			tools = container.NewBorder(nil, nil, container.NewHBox(left, widget.NewLabel("WHERE")), b, where)
+			boxed := container.NewStack(rect(colBg, colLine, 7), container.NewBorder(nil, nil,
+				pad(0, 0, 10, 0, middle(label("WHERE", 12, colAccent, true, true))), nil,
+				container.NewThemeOverride(where, bare{newTheme()})))
+			tools = container.NewBorder(nil, nil, left, gap(middle(newButton("Apply", lookPrimary, apply))), gap(middle(boxed)))
 			content = s.dataView(t)
 		case viewStructure:
-			tools = container.NewHBox(left, widget.NewLabel(t.conn+" › "+t.db+" › "+t.table))
+			tools = container.NewBorder(nil, nil, left, nil,
+				gap(middle(label(t.conn+" › "+t.db+" › "+t.table, 12, colMuted, false, false))))
 			content = s.structureView(t)
 		case viewSQL:
-			run := widget.NewButton("▶ Run  ⌘↵", s.run)
-			run.Importance = widget.HighImportance
-			tools = container.NewBorder(nil, nil, left, run)
+			tools = container.NewBorder(nil, nil, left, middle(newButton("▶ Run  ⌘↵", lookPrimary, s.run)))
 			content = s.sqlView(t)
 		}
-		content = container.NewBorder(panel(colPanel, container.NewPadded(tools)), nil, nil, nil, content)
+		content = container.NewBorder(vbox(0, bar(colPanel, 48, tools), line()), nil, nil, nil, content)
 	}
 	s.body.Objects = []fyne.CanvasObject{content}
 	s.body.Refresh()
@@ -329,11 +274,12 @@ func (s *App) dataView(t *tab) fyne.CanvasObject {
 	g.onCopy = s.copy
 	g.onMenu = s.menu
 
-	s.pending = container.NewHBox()
-	s.rowCount = widget.NewLabel("")
-	add := widget.NewButton("+ Row", s.addRow)
-	refresh := widget.NewButton("Refresh", func() { s.render(); s.say("Refreshed sample data.", false) })
-	bottom := panel(colPanel, container.NewPadded(container.NewHBox(add, refresh, layout.NewSpacer(), s.pending, layout.NewSpacer(), s.rowCount)))
+	s.pending = hbox(8)
+	s.rowCount = canvas.NewText("", colMuted)
+	add := newButton("+ Row", lookPlain, s.addRow)
+	refresh := newButton("Refresh", lookPlain, func() { s.render(); s.say("Refreshed sample data.", false) })
+	bottom := vbox(0, line(), bar(colPanel, 44,
+		hbox(10, add, refresh, layout.NewSpacer(), s.pending, layout.NewSpacer(), middle(s.rowCount))))
 	s.updatePending()
 	return container.NewBorder(nil, bottom, nil, nil, container.NewClip(g))
 }
@@ -346,16 +292,14 @@ func (s *App) updatePending() {
 	data := s.tableData(t.conn, t.db, t.table)
 	s.pending.RemoveAll()
 	if n := data.Pending(); n > 0 {
-		label := canvas.NewText(fmt.Sprintf("%d pending", n), colWarn)
-		commit := widget.NewButton("Commit  ⌘S", s.commit)
-		commit.Importance = widget.WarningImportance
-		s.pending.Add(container.NewCenter(label))
-		s.pending.Add(widget.NewButton("Review SQL", s.review))
-		s.pending.Add(widget.NewButton("Discard", func() { data.Discard(); s.render() }))
-		s.pending.Add(commit)
+		s.pending.Add(middle(label(fmt.Sprintf("%d pending", n), 13, colWarn, false, false)))
+		s.pending.Add(newButton("Review SQL", lookPlain, s.review))
+		s.pending.Add(newButton("Discard", lookGhost, func() { data.Discard(); s.render() }))
+		s.pending.Add(newButton("Commit  ⌘S", lookWarn, s.commit))
 	}
 	s.pending.Refresh()
-	s.rowCount.SetText(fmt.Sprintf("%d of %d rows", len(s.grid.rows), len(data.Rows)))
+	s.rowCount.Text = fmt.Sprintf("%d of %d rows", len(s.grid.rows), len(data.Rows))
+	s.rowCount.Refresh()
 }
 
 // changed redraws after an edit without losing the scroll position.
@@ -493,7 +437,7 @@ func (s *App) run() {
 		return
 	}
 	// A prompt only: Confirm always runs it and the server decides.
-	s.dialog("Are you sure?", widget.NewLabel(why+"\n\n"+sql), "Confirm", func() { s.execute(t, sql) })
+	s.confirm(why, sql, func() { s.execute(t, sql) })
 }
 
 func (s *App) execute(t *tab, sql string) {
@@ -519,33 +463,6 @@ func (s *App) execute(t *tab, sql string) {
 	s.render()
 }
 
-// ---------- dialogs ----------
-
-func (s *App) dialog(title string, content fyne.CanvasObject, confirm string, onConfirm func()) *widget.PopUp {
-	var pop *widget.PopUp
-	ok := widget.NewButton(confirm, func() { pop.Hide(); onConfirm() })
-	ok.Importance = widget.HighImportance
-	cancel := widget.NewButton("Cancel", func() { pop.Hide() })
-	head := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	foot := container.NewHBox(layout.NewSpacer(), cancel, ok)
-	pop = widget.NewModalPopUp(container.NewBorder(head, foot, nil, nil, content), s.win.Canvas())
-	pop.Resize(fyne.NewSize(560, max(220, content.MinSize().Height+110)))
-	pop.Show()
-	return pop
-}
-
-func (s *App) review() {
-	t := s.current()
-	if t == nil || t.table == "" {
-		return
-	}
-	stmts := s.tableData(t.conn, t.db, t.table).Statements(s.conn(t.conn).Dialect())
-	text := widget.NewLabelWithStyle(strings.Join(stmts, "\n\n"), fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
-	scroll := container.NewScroll(text)
-	scroll.SetMinSize(fyne.NewSize(520, 260))
-	s.dialog(fmt.Sprintf("Review changes (%d statements)", len(stmts)), scroll, "Commit", s.commit)
-}
-
 func (s *App) commit() {
 	t := s.current()
 	if t == nil || t.table == "" || t.view != viewData {
@@ -560,84 +477,4 @@ func (s *App) commit() {
 		s.render()
 		s.say(fmt.Sprintf("%d changes applied to sample data (nothing was sent to a database).", n), false)
 	}
-}
-
-func (s *App) newConnection() {
-	name, host, port, user, db := widget.NewEntry(), widget.NewEntry(), widget.NewEntry(), widget.NewEntry(), widget.NewEntry()
-	name.SetText("my-database")
-	host.SetText("127.0.0.1")
-	port.SetText("5432")
-	engine := widget.NewRadioGroup([]string{"PostgreSQL", "MySQL", "MariaDB"}, func(e string) {
-		if e == "PostgreSQL" {
-			port.SetText("5432")
-		} else {
-			port.SetText("3306")
-		}
-	})
-	engine.Horizontal, engine.Required = true, true
-	engine.SetSelected("PostgreSQL")
-	form := widget.NewForm(
-		widget.NewFormItem("Engine", engine), widget.NewFormItem("Name", name),
-		widget.NewFormItem("Host", host), widget.NewFormItem("Port", port),
-		widget.NewFormItem("User", user), widget.NewFormItem("Password", widget.NewPasswordEntry()),
-		widget.NewFormItem("Database", db))
-	// The password field is deliberately never read until the keychain is wired up.
-	s.dialog("New connection (not saved yet)", form, "Add sample", func() {
-		if strings.TrimSpace(name.Text) == "" || strings.ContainsAny(name.Text+db.Text, "/") ||
-			slices.ContainsFunc(s.conns, func(c model.Connection) bool { return c.Name == name.Text }) {
-			s.say("Give the connection a new name without \"/\".", true)
-			return
-		}
-		database := db.Text
-		if database == "" {
-			database = "default"
-		}
-		s.conns = append(s.conns, model.Connection{Name: name.Text, Engine: engine.Selected, Version: engine.Selected,
-			Databases: []model.Database{{Name: database, Tables: []string{"users"}}}})
-		s.tree.Refresh()
-		s.OpenTable(name.Text, database, "users")
-	})
-}
-
-type hit struct{ conn, db, table string }
-
-func (s *App) search(q string) []hit {
-	var out []hit
-	for _, c := range s.conns {
-		for _, d := range c.Databases {
-			for _, t := range d.Tables {
-				if strings.Contains(strings.ToLower(c.Name+" "+d.Name+" "+t), strings.ToLower(q)) {
-					out = append(out, hit{c.Name, d.Name, t})
-				}
-			}
-		}
-	}
-	return out
-}
-
-func (s *App) quickOpen() {
-	hits := s.search("")
-	var pop *widget.PopUp
-	list := widget.NewList(
-		func() int { return len(hits) },
-		func() fyne.CanvasObject { return widget.NewLabel("") },
-		func(i int, o fyne.CanvasObject) {
-			o.(*widget.Label).SetText(hits[i].table + "   —   " + hits[i].conn + " / " + hits[i].db)
-		})
-	open := func(i int) {
-		if i < len(hits) {
-			pop.Hide()
-			s.OpenTable(hits[i].conn, hits[i].db, hits[i].table)
-		}
-	}
-	list.OnSelected = open
-	in := widget.NewEntry()
-	in.SetPlaceHolder("Search connections and tables, then press Return")
-	in.OnChanged = func(q string) { hits = s.search(q); list.UnselectAll(); list.Refresh() }
-	in.OnSubmitted = func(string) { open(0) }
-	closeB := widget.NewButton("Close", func() { pop.Hide() })
-	pop = widget.NewModalPopUp(container.NewBorder(in, closeB, nil, nil, list), s.win.Canvas())
-	pop.Resize(fyne.NewSize(600, 420))
-	pop.Show()
-	s.win.Canvas().Focus(in)
 }
