@@ -1,65 +1,32 @@
 # Rowlark
 
-A fast, small desktop database client that works and looks good. It starts with **PostgreSQL** and **MySQL/MariaDB**, with more engines (including NoSQL) planned.
+A fast, small desktop database client for **PostgreSQL** and **MySQL/MariaDB**.
 
-> **Status: early development.** Only the core type system exists so far. There is no UI and no database functionality yet. Nothing here is ready to use.
-
-## Goals
-
-- Fast and small: 100% Rust with a native, GPU-drawn UI. No webview, no Electron, no JavaScript.
-- Keyboard-first and always dark mode.
-- Exact types: decimals, big integers, JSON and timestamps are never rounded or reformatted on the way to the screen.
-- Safe by default: a confirmation prompt for destructive statements, passwords only in the OS keychain. The database itself decides what is allowed.
-
-See [PLAN.md](PLAN.md) for the full plan, architecture and roadmap.
-
-## Platforms
-
-macOS (Apple Silicon) is the current focus. Windows and Linux are planned for later.
+> **Status: early development.** The database drivers work and are tested. The UI exists but still runs on sample data: it does not connect to a database yet.
 
 ## Tech stack
 
-- **Language:** Rust, end to end
-- **UI:** [GPUI](https://www.gpui.rs) (planned; confirmed by a small spike before screens are built)
-- **Layout:** a Rust workspace. `crates/core` holds drivers and types with no UI dependencies. The UI crate is added after the first drivers work.
+Go, with a native [Fyne](https://fyne.io) UI. No webview, no JavaScript. Always dark.
 
 ## Development
 
-### Prerequisites
-
-- [Rust](https://rustup.rs) via `rustup`. The exact version is pinned in `rust-toolchain.toml` and installs automatically.
-- Xcode Command Line Tools (macOS): `xcode-select --install`
-- A Docker-compatible runtime (Docker Desktop or Colima), only needed for the database tests
-
-### Checks
+You need Go (the version in `go.mod`) and, on macOS, the Xcode Command Line Tools (`xcode-select --install`). Full Xcode and an Apple account are not needed. Docker or Colima is only needed for database tests.
 
 ```sh
-cargo fmt --all --check                           # Rust formatting
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                            # Rust tests
+go run .                    # run the app
+scripts/package-app.sh      # build Rowlark.app
+go test ./...               # tests without databases
 ```
 
-### Test databases
-
-`docker-compose.yml` starts PostgreSQL 14–17 (plus a Postgres 16 with TLS), MySQL 8/9 and MariaDB 11 for driver tests. Each server has its own host port. Credentials are dev-only: user, password and database are `rowlark` / `rowlark` / `rowlark_test`.
+With the test databases (user, password and database are `rowlark` / `rowlark` / `rowlark_test`):
 
 ```sh
-scripts/gen-test-certs.sh         # throwaway TLS certificates, needed once for the TLS server
-docker compose up -d              # all servers (Colima users: if `docker compose` is not found,
-                                  # link the compose plugin into ~/.docker/cli-plugins or use `docker-compose`)
-docker compose up -d postgres16   # just one
-docker compose down
-
-cargo test --workspace -- --include-ignored    # every test, including the ones that need the servers
+scripts/gen-test-certs.sh
+docker compose up -d --wait
+ROWLARK_DB_TESTS=1 go test -count=1 ./...
 ```
 
-Plain `cargo test --workspace` skips the tests that need the servers. CI runs all of them on every push.
-
-MySQL 5.7 is not included for now: it has no native arm64 image.
-
-## Contributing
-
-Not open for contributions yet while the foundations are being built.
+See [PLAN.md](PLAN.md) for decisions and the roadmap.
 
 ## License
 

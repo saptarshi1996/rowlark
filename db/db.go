@@ -1,0 +1,115 @@
+// Package db talks to PostgreSQL and MySQL/MariaDB. It has no UI dependencies.
+//
+// Values are kept as the exact text the server sent. Nothing is converted
+// through float64 or reformatted.
+package db
+
+import (
+	"context"
+	"errors"
+)
+
+// Kind says how to show a value. The data itself stays text.
+type Kind int
+
+const (
+	Null Kind = iota
+	Bool
+	Int
+	Float
+	Decimal
+	Text
+	Bytes // Text holds the raw bytes
+	JSON
+	Timestamp
+	Date
+	Time
+	UUID
+	Array
+	Unknown // a type we do not map: the server's text is still shown
+)
+
+// Value is one cell.
+type Value struct {
+	Kind  Kind
+	Text  string
+	Items []Value // only for Array
+}
+
+type Origin struct{ Schema, Table, Column string }
+
+type Column struct {
+	Name, Type string
+	Origin     *Origin // nil unless it is a plain table column (Postgres only)
+}
+
+type Notice struct{ Severity, Message string }
+
+// Event is one message from a running query. Exactly one field is set.
+// For each result set: Columns first, then batches of Rows.
+type Event struct {
+	Columns []Column
+	Rows    [][]Value
+	Notice  *Notice
+}
+
+// Emit receives events. The query waits while it runs (so a slow reader slows
+// the server down instead of filling memory). Returning an error stops the query.
+type Emit func(Event) error
+
+type Summary struct{ Returned, Affected int64 }
+
+type TxState int
+
+const (
+	TxIdle TxState = iota
+	TxOpen
+	TxAborted
+	TxBusy
+)
+
+// BatchSize is how many rows are handed over at a time.
+const BatchSize = 1000
+
+// ErrCancelled means the query was stopped on request; it is not a failure.
+var ErrCancelled = errors.New("query cancelled")
+
+// ServerError is the server's own answer, unchanged.
+type ServerError struct{ Code, Message string }
+
+func (e *ServerError) Error() string { return e.Message }
+
+// Driver is one connection. The UI talks only to this.
+type Driver interface {
+	// Ping checks the connection and returns the server's version text.
+	Ping(ctx context.Context) (string, error)
+	// Run sends sql exactly as given and streams the results.
+	Run(ctx context.Context, sql string, emit Emit) (Summary, error)
+	// Cancel stops the running query on the server. Does nothing when idle.
+	Cancel(ctx context.Context) error
+	TransactionState(ctx context.Context) (TxState, error)
+	Close() error
+}
+
+// batcher collects rows and passes them on in groups.
+type batcher struct {
+	emit Emit
+	rows [][]Value
+}
+
+func (b *batcher) add(row []Value) error {
+	b.rows = append(b.rows, row)
+	if len(b.rows) < BatchSize {
+		return nil
+	}
+	return b.flush()
+}
+
+func (b *batcher) flush() error {
+	if len(b.rows) == 0 {
+		return nil
+	}
+	rows := b.rows
+	b.rows = nil
+	return b.emit(Event{Rows: rows})
+}
