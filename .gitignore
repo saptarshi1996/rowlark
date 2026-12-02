@@ -1,5 +1,7 @@
 # Build output
-target/
+/rowlark
+/Rowlark.app/
+coverage.out
 
 # Throwaway TLS certificates for tests (made by scripts/gen-test-certs.sh)
 .test-certs/
@@ -29,6 +31,3 @@ target/
 .idea/
 *.swp
 *.sw?
-
-# Test artifacts
-coverage/

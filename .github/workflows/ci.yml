@@ -6,95 +6,44 @@ on:
   pull_request:
 
 jobs:
-  # Formatting and lint warnings. Quick, so it runs on Linux and gives an answer
-  # in about a minute. (Rowlark ships on macOS first, but `crates/core` has no
-  # macOS-specific code and is also tested on the developer's Mac. A macOS job
-  # comes back together with the native UI crate, which genuinely needs macOS:
-  # GPUI builds with Apple's Metal tools.)
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      # Reads rust-toolchain.toml, so CI uses the same pinned Rust as local dev.
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.100.0
-          components: clippy, rustfmt
-
-      - uses: Swatinem/rust-cache@v2
-
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-
-  # Every test, including the ones that talk to real databases. They start the
-  # same Docker servers we use locally (Postgres 14-17 and a TLS one), then run
-  # `cargo test -- --include-ignored`, which also runs the tests marked
-  # #[ignore] (those are the ones that need the servers).
-  #
-  # The run is measured for coverage (how much of our code the tests execute).
-  # It fails if line coverage drops below 95%, so new code without tests turns
-  # CI red. What is left uncovered is mostly defensive code that cannot be
-  # triggered, such as "impossible" index checks and tracing boilerplate.
-  database-tests:
+  # Formatting, vet and every test, including the ones that talk to real
+  # databases. Fails if statement coverage drops below 95%. Runs on Linux, which
+  # has Docker; Fyne needs the OpenGL and X11 headers to compile there.
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/setup-go@v5
         with:
-          toolchain: 1.100.0
-          components: llvm-tools-preview
-
-      - uses: Swatinem/rust-cache@v2
-
-      - uses: taiki-e/install-action@cargo-llvm-cov
-
-      # Throwaway certificates for the TLS test server.
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
       - run: scripts/gen-test-certs.sh
-
-      # `--wait` returns once every service reports healthy.
       - name: Start the test databases
         run: >
           docker compose up -d --wait
           postgres14 postgres15 postgres16 postgres17 postgres16tls
           mysql8 mysql9 mariadb
-
-      - name: Run all tests, including the database tests, with coverage
-        run: >
-          cargo llvm-cov --workspace --ignore-filename-regex '/tests/'
-          --fail-under-lines 95 --lcov --output-path lcov.info
-          -- --include-ignored
-
-      - name: Coverage summary
-        if: always()
+      - name: Run all tests with coverage
+        run: ROWLARK_DB_TESTS=1 go test -count=1 -coverprofile=coverage.out ./db ./model ./ui
+      - name: Require 95% coverage
         run: |
-          {
-            echo '### Test coverage'
-            echo '```'
-            cargo llvm-cov report --ignore-filename-regex '/tests/' --summary-only
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: coverage-lcov
-          path: lcov.info
-
-      # If something failed, the server logs usually explain why.
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3+0}')
+          echo "Coverage: $total%" | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -v t="$total" 'BEGIN { exit t < 95 }'
       - name: Show database logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100
 
-  # Known-vulnerability scan of dependencies. Kept as its own job so a new
-  # advisory shows up separately from build/test failures.
+  # Known-vulnerability scan of dependencies and the Go standard library.
   audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Prebuilt cargo-audit binary (much faster than compiling it).
-      - uses: taiki-e/install-action@cargo-audit
-      # Fails on known vulnerabilities in Cargo.lock; "unmaintained" crates only warn.
-      - run: cargo audit
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
