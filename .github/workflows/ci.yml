@@ -8,7 +8,7 @@ on:
 jobs:
   # Formatting, vet and every test, including the ones that talk to real
   # databases. Fails if statement coverage drops below 95%. Runs on Linux, which
-  # has Docker; Fyne needs the OpenGL and X11 headers to compile there.
+  # has Docker; Fyne needs the OpenGL, X11 and Wayland headers to compile there.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: scripts/gen-test-certs.sh
@@ -45,5 +45,5 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
