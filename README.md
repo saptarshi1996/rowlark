@@ -6,16 +6,17 @@ A fast, small desktop database client for **PostgreSQL** and **MySQL/MariaDB**.
 
 ## Tech stack
 
-Go, with a native [Fyne](https://fyne.io) UI. No webview, no JavaScript. Always dark.
+Go, with a TypeScript and React UI drawn by the system's own web view through [Wails](https://wails.io). No browser is bundled. Always dark.
 
 ## Development
 
-You need Go (the version in `go.mod`) and, on macOS, the Xcode Command Line Tools (`xcode-select --install`). Full Xcode and an Apple account are not needed. Docker or Colima is only needed for database tests.
+You need Go (the version in `go.mod`), Node 22 or newer (to build only; it is not shipped) and, on macOS, the Xcode Command Line Tools (`xcode-select --install`). Full Xcode and an Apple account are not needed. Docker or Colima is only needed for database tests.
 
 ```sh
-go run .                    # run the app
-scripts/package-app.sh      # build Rowlark.app
-go test ./...               # tests without databases
+scripts/package-app.sh && open Rowlark.app   # build and run the app
+go test ./...                                # Go tests without databases
+(cd frontend && npm test)                    # UI tests
+scripts/gen-bindings.sh                      # after changing app/
 ```
 
 With the test databases (user, password and database are `rowlark` / `rowlark` / `rowlark_test`):

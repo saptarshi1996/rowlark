@@ -1,0 +1,17 @@
+import { describe, expect, it } from "vitest";
+import css from "../style.css?raw";
+
+// jsdom does no layout, so this checks the arithmetic the layout will do.
+describe("bars", () => {
+  const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector} {`))!;
+  const px = (text: string, property: RegExp) => Number(property.exec(text)![1]);
+
+  it.each([".foot", ".subbar"])("leaves the same gap above, below and beside the controls in %s", (selector) => {
+    const bar = rule(selector);
+    const border = px(bar, /border-(?:top|bottom): (\d+)px/);
+    const control = px(rule(".seg"), / height: (\d+)px/);
+    const gap = px(bar, /padding: 0 (\d+)px/);
+    // The border is part of the height, so it must not eat into one side.
+    expect((px(bar, / height: (\d+)px/) - border - control) / 2).toBe(gap);
+  });
+});

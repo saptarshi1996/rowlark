@@ -7,15 +7,18 @@ A fast, small, keyboard-first desktop client for PostgreSQL and MySQL/MariaDB.
 | Topic | Decision |
 |---|---|
 | Language | **Go** (2026-12-03, replacing Rust: the owner knows Go, and the Rust UI toolkit required full Xcode) |
-| UI | **Fyne**, with our own virtualized grid. No webview, no JavaScript |
+| UI | **Wails v3** with **React and TypeScript** (2026-12-08, replacing Fyne: the owner did not like how it looked, and the approved HTML design ports directly). System web view, no bundled browser. Our own virtualized grid |
 | Databases | `pgx` (Postgres), `go-sql-driver/mysql` (MySQL, MariaDB) |
 | Platforms | macOS on Apple Silicon first; Windows and Linux later |
 | Theme | Dark only |
+| Fonts | The system's own for the interface. [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for data, built into the app (SIL OFL, `frontend/public/JetBrainsMono-OFL.txt`) so every platform matches; ligatures off, so data is drawn as stored |
+| UI flow | Started from [Tusk](https://github.com/alpcanaydin/tusk), then settled in a design prototype (2026-12-08): home page with recent and all connections, new and edit connection dialogs, connection menu, one tree of database › schema › objects. Our own code and art |
+| Changing data | Cells are edited in the grid and staged until Commit. No buttons or menus that add or delete rows, or drop, truncate, rename or alter anything: that is typed in a query tab. Views, functions, sequences and types are view only |
 | License | None for now |
 
 ## Architecture
 
-`ui` → `db.Driver` → `db.Postgres` / `db.MySQL`. `db` has no UI imports. Rows reach the caller in batches through a callback that blocks, so a slow reader slows the server instead of filling memory. The UI must run queries off the UI goroutine.
+`frontend` → `app.Service` → `db.Driver` → `db.Postgres` / `db.MySQL`. `app` and `db` have no UI toolkit imports; only `main.go` imports Wails. Rows reach the caller in batches through a callback that blocks, so a slow reader slows the server instead of filling memory. The window asks for rows a block at a time and keeps a few blocks.
 
 ## Type fidelity
 
@@ -29,7 +32,8 @@ Known quirks:
 ## Security
 
 - Passwords only in the macOS Keychain.
-- Database content is untrusted and always plain text.
+- Database content is untrusted and always plain text. In the web view it is only ever rendered as text (never as HTML), and a Content-Security-Policy blocks any script or resource that is not the app's own.
+- Wails logs call arguments, passwords included, at debug level. `app.Logger` drops those; never replace it.
 - The database enforces permissions; one Confirm | Cancel prompt for destructive statements, no read-only mode.
 - Remote connections should default to verified TLS; SSH tunnels must check host keys.
 
@@ -38,14 +42,14 @@ Known quirks:
 Done:
 - [x] Postgres driver: connect, TLS, URL parsing, streaming, cancel, notices, transaction state, introspection, column origins
 - [x] MySQL/MariaDB driver: connect, TLS, streaming, cancel, transaction state
-- [x] UI on sample data: sidebar, tabs, grid, staged edits, review SQL, dialogs, quick open
+- [x] UI on sample data, following the approved design: home page (edit and delete connections), connection menu and dialog, database › schema › object tree, data/structure/source views, query tabs, staged cell edits, search
 
 Next:
 - [ ] Connect the UI to the drivers; save connections; passwords in the Keychain
 - [ ] MySQL: introspection, notices (warnings), column origins, `mysql://` URLs
 - [ ] Postgres: request TCP keepalive on the server
 - [ ] Re-test against the Rust version's edge cases (not all were ported; see Git history before 2026-12-03)
-- [ ] Bounded row window for large results; export
+- [ ] Page real tables and query results into the window, and export. The window already pages both and scrolls past browsers' height limits (`frontend/src/scroll.ts`), but only over sample data held in memory. For real tables, let the server filter and sort
 - [ ] Measure grid scrolling and memory with large results
 - [ ] SQL highlighting, history, saved queries, autocomplete
 - [ ] SSH tunnels, signing and notarization

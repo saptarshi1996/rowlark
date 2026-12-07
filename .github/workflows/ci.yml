@@ -7,8 +7,9 @@ on:
 
 jobs:
   # Formatting, vet and every test, including the ones that talk to real
-  # databases. Fails if statement coverage drops below 95%. Runs on Linux, which
-  # has Docker; Fyne needs the OpenGL, X11 and Wayland headers to compile there.
+  # databases. Fails if statement coverage drops below 95%, in Go or in
+  # TypeScript. Runs on Linux, which has Docker; none of these packages draws
+  # anything, so no GUI libraries are needed.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -17,17 +18,24 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
-      - run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test the frontend
+        working-directory: frontend
+        run: npm ci && npx tsc --noEmit && npm run coverage
+      - run: test -z "$(gofmt -l app db model main.go)"
+      - run: go vet ./app ./db ./model
       - run: scripts/gen-test-certs.sh
       - name: Start the test databases
         run: >
           docker compose up -d --wait
           postgres14 postgres15 postgres16 postgres17 postgres16tls
           mysql8 mysql9 mariadb
-      - name: Run all tests with coverage
-        run: ROWLARK_DB_TESTS=1 go test -count=1 -coverprofile=coverage.out ./db ./model ./ui
+      - name: Run all Go tests with coverage
+        run: ROWLARK_DB_TESTS=1 go test -count=1 -coverprofile=coverage.out ./db ./model ./app
       - name: Require 95% coverage
         run: |
           total=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3+0}')
@@ -37,13 +45,24 @@ jobs:
         if: failure()
         run: docker compose logs --no-color --tail=100
 
-  # Known-vulnerability scan of dependencies and the Go standard library.
-  audit:
-    runs-on: ubuntu-latest
+  # The app itself, built the way it ships, and a known-vulnerability scan.
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check the generated bindings are committed
+        run: scripts/gen-bindings.sh && git diff --exit-code frontend/bindings
+      - run: scripts/package-app.sh
+      - run: go vet ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: npm audit --omit=dev
+        working-directory: frontend

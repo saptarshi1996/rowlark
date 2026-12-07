@@ -140,6 +140,10 @@ func (t *Table) Apply() {
 		}
 	}
 	for _, r := range t.Rows {
+		if len(r.Edits) > 0 {
+			// A query result may still hold the old values.
+			r.Values = slices.Clone(r.Values)
+		}
 		for c, v := range r.Edits {
 			r.Values[c] = v
 		}

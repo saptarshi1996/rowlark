@@ -1,0 +1,400 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"rowlark/model"
+)
+
+const (
+	maxCell  = 200  // runes of a cell ever sent to the grid; the editor asks for the rest
+	maxBlock = 1000 // rows in one answer
+	sampled  = 100  // rows measured to size the columns
+)
+
+// Ref names one object of one connection.
+type Ref struct {
+	Conn   string `json:"conn"`
+	DB     string `json:"db"`
+	Schema string `json:"schema"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+}
+
+// Query says which rows of a table are wanted. Sort is a column, or -1.
+type Query struct {
+	Where  string `json:"where"`
+	Sort   int    `json:"sort"`
+	Desc   bool   `json:"desc"`
+	Offset int    `json:"offset"`
+	Limit  int    `json:"limit"`
+}
+
+type Column struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable"`
+	Numeric  bool   `json:"numeric"` // right-aligned
+	Chars    int    `json:"chars"`   // the longest text seen, to size the column
+}
+
+type Cell struct {
+	Text   string `json:"text"`
+	Null   bool   `json:"null"`
+	Edited bool   `json:"edited"`
+}
+
+type Row struct {
+	ID    int    `json:"id"` // stays the same when sorted or filtered
+	Cells []Cell `json:"cells"`
+}
+
+// Page is a block of rows.
+type Page struct {
+	Columns []Column `json:"columns"`
+	Rows    []Row    `json:"rows"`
+	Matched int      `json:"matched"` // rows passing the filter
+	Total   int      `json:"total"`
+	Unsaved int      `json:"unsaved"`
+	Problem string   `json:"problem"` // why the filter was not applied
+}
+
+func key(r Ref) string { return r.Conn + "\x00" + r.DB + "\x00" + r.Schema + "\x00" + r.Name }
+
+// held is a table in memory, with what is slow to work out about a large one.
+type held struct {
+	*model.Table
+	view    *view
+	unsaved int // -1 until counted again
+}
+
+// view is the order of the rows for one filter and sort.
+type view struct {
+	where string
+	sort  int
+	desc  bool
+	ids   []int // positions in Rows; nil is every row as it is
+	err   error
+}
+
+// order works the rows out once and keeps them for the blocks that follow.
+// Staged edits do not move rows: they stay put until Commit or Discard.
+func (h *held) order(q Query) *view {
+	if v := h.view; v != nil && v.where == q.Where && v.sort == q.Sort && v.desc == q.Desc {
+		return v
+	}
+	v := &view{where: q.Where, sort: q.Sort, desc: q.Desc}
+	if strings.TrimSpace(q.Where) != "" || q.Sort >= 0 {
+		v.ids, v.err = h.View(q.Where, q.Sort, q.Desc)
+	}
+	h.view = v
+	return v
+}
+
+func (h *held) Pending() int {
+	if h.unsaved < 0 {
+		h.unsaved = h.Table.Pending()
+	}
+	return h.unsaved
+}
+
+func (h *held) Set(r *model.Row, col int, v model.Value) {
+	h.Table.Set(r, col, v)
+	h.unsaved = -1
+}
+
+func (h *held) Discard() {
+	h.Table.Discard()
+	h.view, h.unsaved = nil, -1
+}
+
+func (h *held) Apply() {
+	h.Table.Apply()
+	h.view, h.unsaved = nil, -1
+}
+
+// table is the rows of an object. The lock must be held.
+func (s *Service) table(r Ref) *held {
+	k := key(r)
+	if s.data[k] == nil {
+		s.data[k] = &held{Table: model.SampleTable(r.Name), unsaved: -1}
+	}
+	return s.data[k]
+}
+
+// cut shortens a value for the grid: one cell can hold megabytes.
+func cut(s string) string {
+	n := 0
+	for i := range s {
+		if n == maxCell {
+			return s[:i] + "…"
+		}
+		n++
+	}
+	return s
+}
+
+func cellOf(r *model.Row, c int) Cell {
+	v := r.Get(c)
+	_, edited := r.Edits[c]
+	return Cell{Text: v.Text, Null: v.Null, Edited: edited}
+}
+
+// page turns the rows from offset into what the window draws. ids says which
+// rows, in what order; nil is all of them.
+func page(t *model.Table, ids []int, offset, limit, unsaved int) Page {
+	matched := len(t.Rows)
+	if ids != nil {
+		matched = len(ids)
+	}
+	p := Page{Columns: []Column{}, Rows: []Row{}, Matched: matched, Total: len(t.Rows), Unsaved: unsaved}
+	for i, c := range t.Columns {
+		chars := utf8.RuneCountInString(c.Name)
+		for _, r := range t.Rows[:min(len(t.Rows), sampled)] {
+			chars = max(chars, utf8.RuneCountInString(cut(r.Get(i).String())))
+		}
+		p.Columns = append(p.Columns, Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Numeric: c.Numeric(), Chars: chars})
+	}
+	offset = max(0, min(offset, matched))
+	if limit <= 0 || limit > maxBlock {
+		limit = maxBlock
+	}
+	for n := offset; n < min(matched, offset+limit); n++ {
+		id := n
+		if ids != nil {
+			id = ids[n]
+		}
+		row := Row{ID: id, Cells: []Cell{}}
+		for c := range t.Columns {
+			cell := cellOf(t.Rows[id], c)
+			cell.Text = cut(cell.Text)
+			row.Cells = append(row.Cells, cell)
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	return p
+}
+
+// Rows is a block of a table, filtered and sorted.
+func (s *Service) Rows(r Ref, q Query) Page {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.table(r)
+	v := t.order(q)
+	p := page(t.Table, v.ids, q.Offset, q.Limit, t.Pending())
+	if v.err != nil {
+		p.Problem = v.err.Error()
+	}
+	return p
+}
+
+func (s *Service) cell(r Ref, id, col int) (*held, *model.Row, error) {
+	t := s.table(r)
+	if id < 0 || id >= len(t.Rows) || col < 0 || col >= len(t.Columns) {
+		return nil, nil, errors.New("there is no such cell")
+	}
+	return t, t.Rows[id], nil
+}
+
+// Value is one cell in full, for editing and copying.
+func (s *Service) Value(r Ref, id, col int) (Cell, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, row, err := s.cell(r, id, col)
+	if err != nil {
+		return Cell{}, err
+	}
+	return cellOf(row, col), nil
+}
+
+// Edit stages a new value for a cell. Only tables can be edited.
+func (s *Service) Edit(r Ref, id, col int, text string, null bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Kind != string(model.Tables) {
+		return errors.New("only tables can be edited")
+	}
+	t, row, err := s.cell(r, id, col)
+	if err != nil {
+		return err
+	}
+	v := model.Text(text)
+	if null {
+		if !t.Columns[col].Nullable {
+			return fmt.Errorf("column %q cannot be NULL", t.Columns[col].Name)
+		}
+		v = model.Null
+	}
+	t.Set(row, col, v)
+	return nil
+}
+
+func (s *Service) Discard(r Ref) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.table(r).Discard()
+}
+
+// Commit accepts the staged edits and says how many there were. Nothing is sent
+// to a database yet.
+func (s *Service) Commit(r Ref) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.table(r)
+	n := t.Pending()
+	t.Apply()
+	return n
+}
+
+func (s *Service) dialect(conn string) model.Dialect {
+	c, _ := s.find(conn) // a gone connection writes Postgres SQL, which is only text
+	if c.Engine == "" {
+		return model.Postgres
+	}
+	return c.Dialect()
+}
+
+// InsertSQL is a row written out as an INSERT, to copy.
+func (s *Service) InsertSQL(r Ref, id int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, row, err := s.cell(r, id, 0)
+	if err != nil {
+		return "", err
+	}
+	return t.Insert(row, s.dialect(r.Conn)), nil
+}
+
+// SelectSQL is the query the Query button writes.
+func (s *Service) SelectSQL(r Ref) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return "SELECT * FROM " + model.Qualified(r.Schema, r.Name, s.dialect(r.Conn)) + " LIMIT 100;"
+}
+
+// IndexSQL is the start of a CREATE INDEX, for the user to finish and run.
+func (s *Service) IndexSQL(r Ref) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.dialect(r.Conn)
+	return "CREATE INDEX " + model.Qualified("", r.Name+"_column_idx", d) +
+		" ON " + model.Qualified(r.Schema, r.Name, d) + " (column_name);"
+}
+
+// Parts are the sections of an object's Structure screen.
+func (s *Service) Parts(kind string) []string { return model.Parts(model.Kind(kind)) }
+
+// Structure is one of those sections.
+func (s *Service) Structure(r Ref, part string) Page {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := model.SampleStructure(s.table(r).Table, part)
+	return page(t, nil, 0, 0, 0)
+}
+
+// Source is what a view-only object is: its definition, or a list of
+// properties when it has none.
+type Source struct {
+	Text       string `json:"text"`
+	Properties Page   `json:"properties"`
+}
+
+func (s *Service) Source(r Ref) Source {
+	if text := model.SampleSource(model.Kind(r.Kind), r.Schema, r.Name); text != "" {
+		return Source{Text: text, Properties: Page{Columns: []Column{}, Rows: []Row{}}}
+	}
+	t := model.SampleProperties(model.Kind(r.Kind))
+	return Source{Properties: page(t, nil, 0, 0, 0)}
+}
+
+// Warning is why a statement deserves a Confirm | Cancel prompt, or "".
+func (s *Service) Warning(sql string) string { return model.Destructive(sql) }
+
+// Result is what running a query gave. The rows stay here: Page is the first
+// block, and Results has the rest.
+type Result struct {
+	ID     int    `json:"id"` // different for every run
+	Ran    bool   `json:"ran"`
+	Status string `json:"status"`
+	Page   Page   `json:"page"`
+}
+
+// resultKey is where the result of one SQL tab is kept.
+func resultKey(conn string, tab int) string { return conn + "\x00" + strconv.Itoa(tab) }
+
+func noRows() Page { return Page{Columns: []Column{}, Rows: []Row{}} }
+
+// Run answers the one query the sample data understands.
+func (s *Service) Run(conn, db string, tab int, sql string) Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.runs++
+	delete(s.results, resultKey(conn, tab))
+	name, limit, ok := model.ParseSample(sql)
+	if !ok {
+		return Result{ID: s.runs, Status: "Not run: there is no database yet. Sample data answers: SELECT * FROM table [LIMIT n]", Page: noRows()}
+	}
+	src := s.table(Ref{Conn: conn, DB: db, Schema: s.schemaOf(conn, db, name), Name: name})
+	n := len(src.Rows)
+	if limit >= 0 {
+		n = min(n, limit)
+	}
+	// A query returns what is saved, not staged edits. The values are shared:
+	// Commit copies a row before changing it.
+	result := &model.Table{Name: name, Columns: src.Columns, Rows: make([]*model.Row, n)}
+	for i, r := range src.Rows[:n] {
+		result.Rows[i] = &model.Row{Values: r.Values}
+	}
+	s.results[resultKey(conn, tab)] = result
+	return Result{ID: s.runs, Ran: true, Status: fmt.Sprintf("%d rows (sample data)", n), Page: page(result, nil, 0, 0, 0)}
+}
+
+// Results is a block of the rows a SQL tab's last run gave.
+func (s *Service) Results(conn string, tab, offset, limit int) Page {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.results[resultKey(conn, tab)]
+	if t == nil {
+		return noRows()
+	}
+	return page(t, nil, offset, limit, 0)
+}
+
+// ResultValue is one cell of a result in full, for copying.
+func (s *Service) ResultValue(conn string, tab, row, col int) (Cell, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.results[resultKey(conn, tab)]
+	if t == nil || row < 0 || row >= len(t.Rows) || col < 0 || col >= len(t.Columns) {
+		return Cell{}, errors.New("there is no such cell")
+	}
+	return cellOf(t.Rows[row], col), nil
+}
+
+// CloseResult lets go of a closed tab's rows.
+func (s *Service) CloseResult(conn string, tab int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.results, resultKey(conn, tab))
+}
+
+// schemaOf finds the first schema holding an object of that name, so that a
+// query reads the same sample rows as the object's own tab.
+func (s *Service) schemaOf(conn, db, name string) string {
+	c, _ := s.find(conn)
+	for _, d := range c.Databases {
+		for _, sc := range d.Schemas {
+			for _, f := range sc.Folders {
+				if d.Name == db && slices.ContainsFunc(f.Objects, func(o model.Object) bool { return o.Name == name }) {
+					return sc.Name
+				}
+			}
+		}
+	}
+	return ""
+}

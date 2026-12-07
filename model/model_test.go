@@ -85,11 +85,11 @@ func TestView(t *testing.T) {
 	}
 	// Exact comparison: these differ only beyond float64 precision.
 	rows, _ = tb.View("", 0, false)
-	if rows[0].Values[0].Text != "9007199254740992" {
+	if tb.Rows[rows[0]].Values[0].Text != "9007199254740992" {
 		t.Fatal("sort")
 	}
 	rows, _ = tb.View("", 0, true)
-	if rows[0].Values[0].Text != "9007199254740993" {
+	if tb.Rows[rows[0]].Values[0].Text != "9007199254740993" {
 		t.Fatal("sort desc")
 	}
 	for _, bad := range []string{"nope = 1", "garbage"} {
@@ -100,11 +100,25 @@ func TestView(t *testing.T) {
 	if compare("a", "b") >= 0 {
 		t.Fatal("text compare")
 	}
+	// Smallest first. Pairs that round to the same float still order exactly.
+	for _, pair := range [][2]string{
+		{"-2", "1"}, {"9", "10"}, {"1.50", "2"}, {"0.1", "0.10000000000000000001"},
+		{"9007199254740992", "9007199254740993"}, {"2026-11-01", "2026-11-02"}, {"1x", "2"}, {"", "0"}, {"NaN", "a"},
+	} {
+		if compare(pair[0], pair[1]) >= 0 || compare(pair[1], pair[0]) <= 0 {
+			t.Error("out of order", pair)
+		}
+	}
+	if compare("1.0", "1.00") != 0 {
+		t.Error("equal numbers written differently")
+	}
 }
 
 func TestParseSampleAndDestructive(t *testing.T) {
-	if n, l, ok := ParseSample("select *\nfrom users limit 5;"); !ok || n != "users" || l != 5 {
-		t.Fatal(n, l, ok)
+	for _, q := range []string{"select *\nfrom users limit 5;", "SELECT * FROM public.users LIMIT 5;"} {
+		if n, l, ok := ParseSample(q); !ok || n != "users" || l != 5 {
+			t.Fatal(q, n, l, ok)
+		}
 	}
 	for _, bad := range []string{"select 1", "select * from u limit 99999999999999999999"} {
 		if _, _, ok := ParseSample(bad); ok {
@@ -129,5 +143,68 @@ func TestSamples(t *testing.T) {
 	}
 	if len(SampleTable("users").Rows) != 200 {
 		t.Fatal("rows")
+	}
+}
+
+func TestSampleCatalog(t *testing.T) {
+	users := SampleTable("users")
+	for _, kind := range []Kind{Tables, Views, MaterializedViews} {
+		if !kind.HasRows() {
+			t.Fatal(kind)
+		}
+		for _, part := range Parts(kind) {
+			s := SampleStructure(users, part)
+			if len(s.Columns) == 0 || len(s.Rows) == 0 || len(s.Rows[0].Values) != len(s.Columns) {
+				t.Fatal(kind, part)
+			}
+		}
+	}
+	if len(Parts(Tables)) != 5 || len(Parts(MaterializedViews)) != 2 || len(Parts(Views)) != 1 {
+		t.Fatal("parts")
+	}
+	columns := SampleStructure(users, "Columns")
+	if columns.Rows[2].Values[2].Text != "yes" || columns.Rows[1].Values[3].Text != "unique" {
+		t.Fatal("columns")
+	}
+	for _, kind := range []Kind{Views, MaterializedViews, Functions, Procedures} {
+		if !strings.Contains(SampleSource(kind, "public", "x"), "public.x") {
+			t.Fatal(kind)
+		}
+	}
+	if !strings.Contains(SampleSource(Functions, "", "touch_updated_at"), "RETURNS trigger") {
+		t.Fatal("trigger function")
+	}
+	for _, kind := range []Kind{Sequences, Types} {
+		if kind.HasRows() || SampleSource(kind, "public", "x") != "" || len(SampleProperties(kind).Rows) == 0 {
+			t.Fatal(kind)
+		}
+	}
+}
+
+func TestQualified(t *testing.T) {
+	for _, c := range []struct {
+		schema, name string
+		d            Dialect
+		want         string
+	}{
+		{"public", "users", Postgres, "public.users"},
+		{"", "users", MySQL, "users"},
+		{"public", `Odd "name"; drop`, Postgres, `public."Odd ""name""; drop"`},
+		{"", "a`b", MySQL, "`a``b`"},
+	} {
+		if got := Qualified(c.schema, c.name, c.d); got != c.want {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestServer(t *testing.T) {
+	c := Connection{Engine: "MariaDB"}
+	if c.Server() != "MariaDB" {
+		t.Fatal(c.Server())
+	}
+	c.Version = "10.11"
+	if c.Server() != "MariaDB 10.11" {
+		t.Fatal(c.Server())
 	}
 }
