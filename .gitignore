@@ -2,9 +2,9 @@
 /rowlark
 /Rowlark.app/
 coverage.out
-frontend/node_modules/
-frontend/dist/
-frontend/coverage/
+client/node_modules/
+client/dist/
+client/coverage/
 
 # Throwaway TLS certificates for tests (made by scripts/gen-test-certs.sh)
 .test-certs/

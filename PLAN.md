@@ -11,14 +11,14 @@ A fast, small, keyboard-first desktop client for PostgreSQL and MySQL/MariaDB.
 | Databases | `pgx` (Postgres), `go-sql-driver/mysql` (MySQL, MariaDB) |
 | Platforms | macOS on Apple Silicon first; Windows and Linux later |
 | Theme | Dark only |
-| Fonts | The system's own for the interface. [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for data, built into the app (SIL OFL, `frontend/public/JetBrainsMono-OFL.txt`) so every platform matches; ligatures off, so data is drawn as stored |
+| Fonts | The system's own for the interface. [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for data, built into the app (SIL OFL, `client/public/JetBrainsMono-OFL.txt`) so every platform matches; ligatures off, so data is drawn as stored |
 | UI flow | Started from [Tusk](https://github.com/alpcanaydin/tusk), then settled in a design prototype (2026-12-08): home page with recent and all connections, new and edit connection dialogs, connection menu, one tree of database › schema › objects. Our own code and art |
 | Changing data | Cells are edited in the grid and staged until Commit. No buttons or menus that add or delete rows, or drop, truncate, rename or alter anything: that is typed in a query tab. Views, functions, sequences and types are view only |
 | License | None for now |
 
 ## Architecture
 
-`frontend` → `app.Service` → `db.Driver` → `db.Postgres` / `db.MySQL`. `app` and `db` have no UI toolkit imports; only `main.go` imports Wails. Rows reach the caller in batches through a callback that blocks, so a slow reader slows the server instead of filling memory. The window asks for rows a block at a time and keeps a few blocks.
+`client` → `app.Service` → `db.Driver` → `db.Postgres` / `db.MySQL`. `app` and `db` have no UI toolkit imports; only `main.go` imports Wails. Rows reach the caller in batches through a callback that blocks, so a slow reader slows the server instead of filling memory. The window asks for rows a block at a time and keeps a few blocks.
 
 ## Type fidelity
 

@@ -3,7 +3,7 @@
 # Command Line Tools; not Xcode.
 set -eu
 cd "$(dirname "$0")/.."
-(cd frontend && { [ -d node_modules ] || npm ci; } && npm run build)
+(cd client && { [ -d node_modules ] || npm ci; } && npm run build)
 
 app=Rowlark.app/Contents
 rm -rf Rowlark.app

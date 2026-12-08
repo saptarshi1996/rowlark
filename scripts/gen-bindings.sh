@@ -4,4 +4,4 @@
 set -eu
 cd "$(dirname "$0")/.."
 version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)
-go run "github.com/wailsapp/wails/v3/cmd/wails3@$version" generate bindings -ts -i -d frontend/bindings
+go run "github.com/wailsapp/wails/v3/cmd/wails3@$version" generate bindings -ts -i -d client/bindings

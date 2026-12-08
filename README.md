@@ -52,7 +52,7 @@ Go for the backend, React and TypeScript for the UI, joined by [Wails](https://w
 
 ```sh
 go test ./...                    # Go tests without databases
-(cd frontend && npm test)        # UI tests
+(cd client && npm test)        # UI tests
 scripts/gen-bindings.sh          # after changing app/
 ```
 

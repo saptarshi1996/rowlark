@@ -12,9 +12,9 @@ import (
 	"rowlark/app"
 )
 
-// The built frontend. Run `npm run build` in frontend/ first.
+// The built UI. Run `npm run build` in client/ first.
 //
-//go:embed all:frontend/dist
+//go:embed all:client/dist
 var assets embed.FS
 
 // service is the saved connections, or made-up data when ROWLARK_SAMPLE is set:
