@@ -52,7 +52,7 @@ func TestListsAreNeverNull(t *testing.T) {
 	check("Structure", s.Structure(users, "Indexes"))
 	check("Source", s.Source(Ref{Name: "v", Kind: "Views"}))
 	check("Properties", s.Source(Ref{Name: "s", Kind: "Sequences"}))
-	check("Run", s.Run("local-postgres", "rowlark_test", 1, "nonsense"))
+	check("Run", s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "nonsense"))
 	check("Results", s.Results("local-postgres", 1, 0, 10))
 	for _, name := range s.Home().Connections {
 		if err := s.Delete(name.Name); err != nil {
@@ -281,14 +281,14 @@ func TestRun(t *testing.T) {
 	if err := s.Edit(users, 0, 3, "staged", false); err != nil {
 		t.Fatal(err)
 	}
-	r := s.Run("local-postgres", "rowlark_test", 1, "select * from users")
+	r := s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "select * from users")
 	if !r.Ran || r.Status != "200 rows (sample data)" || r.Page.Rows[0].Cells[3].Text == "staged" {
 		t.Fatal("a query must show what is saved", r.Status)
 	}
-	if r := s.Run("local-postgres", "rowlark_test", 1, "select * from public.users limit 3"); len(r.Page.Rows) != 3 {
+	if r := s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "select * from public.users limit 3"); len(r.Page.Rows) != 3 {
 		t.Fatal(r.Status)
 	}
-	if r := s.Run("local-postgres", "rowlark_test", 1, "drop table users"); r.Ran || !strings.HasPrefix(r.Status, "Not run") {
+	if r := s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "drop table users"); r.Ran || !strings.HasPrefix(r.Status, "Not run") {
 		t.Fatal(r.Status)
 	}
 	if s.schemaOf("local-postgres", "rowlark_test", "refunds") != "billing" || s.schemaOf("local-postgres", "rowlark_test", "nope") != "" {

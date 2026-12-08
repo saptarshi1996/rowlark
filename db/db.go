@@ -75,20 +75,33 @@ const BatchSize = 1000
 // ErrCancelled means the query was stopped on request; it is not a failure.
 var ErrCancelled = errors.New("query cancelled")
 
+var errClosed = errors.New("the connection is closed")
+
 // ServerError is the server's own answer, unchanged.
 type ServerError struct{ Code, Message string }
 
 func (e *ServerError) Error() string { return e.Message }
 
-// Driver is one connection. The UI talks only to this.
+// Session is where the user's SQL runs. Settings, temporary tables and open
+// transactions stay in it from one run to the next.
+type Session interface {
+	// Run sends sql exactly as given and streams the results. Cancelling ctx
+	// stops it on the server.
+	Run(ctx context.Context, sql string, emit Emit) (Summary, error)
+	TransactionState(ctx context.Context) (TxState, error)
+}
+
+// Driver is one connection. The UI talks only to this. Its own Session is in
+// the database connected to.
 type Driver interface {
+	Session
+	// In is the session for one database, opened the first time it is asked
+	// for; "" is the one connected to.
+	In(ctx context.Context, database string) (Session, error)
 	// Ping checks the connection and returns the server's version text.
 	Ping(ctx context.Context) (string, error)
-	// Run sends sql exactly as given and streams the results.
-	Run(ctx context.Context, sql string, emit Emit) (Summary, error)
 	// Cancel stops the running query on the server. Does nothing when idle.
 	Cancel(ctx context.Context) error
-	TransactionState(ctx context.Context) (TxState, error)
 	// Databases lists the databases this user can look into.
 	Databases(ctx context.Context) ([]string, error)
 	// Browse lists what a database holds, by schema; "" is the one connected to.

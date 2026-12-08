@@ -114,29 +114,12 @@ func (s *Service) read(ctx context.Context, r Ref, q Query) Page {
 		delete(f.blocks, furthest)
 	}
 
-	p := Page{Columns: []Column{}, Rows: []Row{}, Matched: -1, Total: -1}
+	p := Page{Columns: []Column{}, Rows: cellRows(block.Rows, q.Offset, dialect), Matched: -1, Total: -1}
 	if len(block.Rows) < q.Limit {
 		p.Matched = q.Offset + len(block.Rows) // the table ends here
 	}
-	for i, values := range block.Rows {
-		row := Row{ID: q.Offset + i, Cells: []Cell{}}
-		for _, v := range values {
-			cell := Cell{Null: v.Kind == db.Null}
-			if !cell.Null {
-				cell.Text = cut(shown(v, dialect, maxCell))
-			}
-			row.Cells = append(row.Cells, cell)
-		}
-		p.Rows = append(p.Rows, row)
-	}
 	if f.chars == nil && len(p.Rows) > 0 {
-		for i, c := range block.Columns {
-			chars := utf8.RuneCountInString(c.Name)
-			for _, row := range p.Rows[:min(len(p.Rows), sampled)] {
-				chars = max(chars, utf8.RuneCountInString(row.Cells[i].Text))
-			}
-			f.chars = append(f.chars, chars)
-		}
+		f.chars = widths(block.Columns, p.Rows)
 	}
 	for i, c := range block.Columns {
 		column := Column{Name: c.Name, Type: c.Type, Numeric: c.Numeric, Chars: utf8.RuneCountInString(c.Name)}
@@ -146,6 +129,35 @@ func (s *Service) read(ctx context.Context, r Ref, q Query) Page {
 		p.Columns = append(p.Columns, column)
 	}
 	return p
+}
+
+// cellRows is values as the grid shows them, numbered from offset.
+func cellRows(values [][]db.Value, offset int, dialect model.Dialect) []Row {
+	rows := []Row{}
+	for i, cells := range values {
+		row := Row{ID: offset + i, Cells: []Cell{}}
+		for _, v := range cells {
+			cell := Cell{Null: v.Kind == db.Null}
+			if !cell.Null {
+				cell.Text = cut(shown(v, dialect, maxCell))
+			}
+			row.Cells = append(row.Cells, cell)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// widths is how many characters each column needs, judged by its first rows.
+func widths(columns []db.Column, rows []Row) []int {
+	out := make([]int, len(columns))
+	for i, c := range columns {
+		out[i] = utf8.RuneCountInString(c.Name)
+		for _, row := range rows[:min(len(rows), sampled)] {
+			out[i] = max(out[i], utf8.RuneCountInString(row.Cells[i].Text))
+		}
+	}
+	return out
 }
 
 func abs(n int) int { return max(n, -n) }

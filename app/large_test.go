@@ -61,7 +61,7 @@ func TestRowsStayPutUntilCommitted(t *testing.T) {
 
 func TestResultsArePaged(t *testing.T) {
 	s := New()
-	r := s.Run("local-postgres", "rowlark_test", 7, "select * from "+archive.Name)
+	r := s.Run(context.Background(), "local-postgres", "rowlark_test", 7, "select * from "+archive.Name)
 	if r.Page.Matched != 1_200_000 || r.Status != "1200000 rows (sample data)" || len(r.Page.Rows) != maxBlock {
 		t.Fatal(r.Page.Matched, r.Status, len(r.Page.Rows))
 	}
@@ -69,7 +69,7 @@ func TestResultsArePaged(t *testing.T) {
 	if p.Matched != 1_200_000 || len(p.Rows) != 100 || p.Rows[99].ID != 1_199_999 {
 		t.Fatal(p.Matched, len(p.Rows))
 	}
-	if next := s.Run("local-postgres", "rowlark_test", 7, "select * from users"); next.ID == r.ID {
+	if next := s.Run(context.Background(), "local-postgres", "rowlark_test", 7, "select * from users"); next.ID == r.ID {
 		t.Fatal("two runs look the same to the window")
 	}
 }
@@ -81,7 +81,7 @@ func TestResultsKeepWhatWasRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Commit(users)
-	s.Run("local-postgres", "rowlark_test", 1, "select * from users")
+	s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "select * from users")
 	if err := s.Edit(users, 0, 1, "changed", false); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestResultsKeepWhatWasRead(t *testing.T) {
 
 func TestResultsAreLetGo(t *testing.T) {
 	s := New()
-	run := func() { s.Run("local-postgres", "rowlark_test", 1, "select * from users") }
+	run := func() { s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "select * from users") }
 	held := func(conn string) int { return s.Results(conn, 1, 0, 10).Matched }
 	gone := func(why string) {
 		t.Helper()
@@ -117,7 +117,7 @@ func TestResultsAreLetGo(t *testing.T) {
 	s.Disconnect("local-postgres")
 	gone("disconnecting")
 	run()
-	s.Run("local-postgres", "rowlark_test", 1, "drop table users")
+	s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "drop table users")
 	gone("a run with no result")
 
 	run()

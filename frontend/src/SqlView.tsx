@@ -4,6 +4,7 @@ import { Grid } from "./Grid";
 import { useBlocks } from "./rows";
 import type { ViewProps } from "./ObjectView";
 import type { Result, Row } from "./types";
+import { Icon, Nothing } from "./ui";
 
 export function SqlView({ api, system, conn, tab, patch, note, say, toast, confirm }: ViewProps & {
   confirm: (why: string, sql: string, run: () => void) => void;
@@ -13,7 +14,18 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
   const [picked, setPicked] = useState(false); // is part of the query selected?
   const failed = (e: unknown) => say({ text: message(e), bad: true });
 
-  const execute = (sql: string) => void api.Run(conn, tab.db, tab.id, sql).then((result) => patch({ result }), failed);
+  // The tab remembers that it is running, so that it still knows after another
+  // tab has been shown.
+  function execute(sql: string) {
+    patch({ running: true, result: null });
+    void api.Run(conn, tab.db, tab.id, sql).then(
+      (result) => patch({ result, running: false }),
+      (e) => {
+        patch({ running: false });
+        failed(e);
+      },
+    );
+  }
 
   // The selected text, or "" when nothing worth running is selected.
   function selection() {
@@ -29,6 +41,7 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
 
   // Runs the selection if there is one, otherwise the whole editor.
   function run() {
+    if (tab.running) return;
     const sql = selection() || editor.current!.value;
     say({ text: "" });
     void api.Warning(sql).then((why) => {
@@ -60,18 +73,37 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
           value={tab.sql} onChange={(e) => patch({ sql: e.target.value })} onSelect={() => setPicked(!!selection())}
           onScroll={(e) => (numbers.current!.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`)} />
       </div>
-      {tab.result?.ran ? (
+      {!!tab.result?.notices.length && (
+        <div className="notices" role="log">
+          {tab.result.notices.map((n, i) => <div key={i}>{n}</div>)}
+        </div>
+      )}
+      {tab.running ? (
+        <Nothing title="Running…" />
+      ) : !tab.result ? (
+        <Nothing title="Nothing has run yet." />
+      ) : tab.result.ran ? (
         <Results key={tab.result.id} api={api} system={system} conn={conn} tab={tab} result={tab.result} failed={failed} />
+      ) : tab.result.failed ? (
+        <Nothing title="Query failed"><p>{tab.result.status}</p></Nothing>
       ) : (
-        <div className="empty fill">{tab.result ? tab.result.status : "Nothing has run yet."}</div>
+        <Nothing title={tab.result.status} />
       )}
       <div className="foot">
+        <span className="where" title="The database this query runs in"><Icon name="db" />{tab.db}</span>
+        {tab.result?.transaction && (
+          <span className="pend">{tab.result.transaction === "open" ? "Transaction open" : "Transaction failed: run ROLLBACK"}</span>
+        )}
         <span>{tab.result?.ran ? tab.result.status : ""}</span>
         <span className={note.bad ? "message bad" : "message"} role="status">{note.text}</span>
         <span className="sp" />
         {/* Keeping the focus in the editor keeps the selection highlighted. */}
         <button className="btn quiet" disabled={!tab.sql} onMouseDown={(e) => e.preventDefault()} onClick={copy}>Copy</button>
-        <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={run}>{picked ? "Run selection" : "Run"}<kbd>⌘↵</kbd></button>
+        {tab.running ? (
+          <button className="btn" onClick={() => void api.Stop(conn, tab.id).catch(failed)}>Cancel</button>
+        ) : (
+          <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={run}>{picked ? "Run selection" : "Run"}<kbd>⌘↵</kbd></button>
+        )}
       </div>
     </>
   );

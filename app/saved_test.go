@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/zalando/go-keyring"
@@ -22,6 +23,10 @@ type server struct {
 	closed   bool
 	fail     map[string]error
 	queries  []db.TableQuery
+	mu       sync.Mutex
+	in       []string
+	state    db.TxState
+	started  chan bool
 }
 
 func (s *server) Ping(context.Context) (string, error) {
@@ -50,7 +55,7 @@ func fakeServers(t *testing.T, fail map[string]error) *[]*server {
 		if err := fail["connect"]; err != nil {
 			return nil, err
 		}
-		s := &server{password: password, fail: fail}
+		s := &server{started: make(chan bool), password: password, fail: fail}
 		*made = append(*made, s)
 		return s, nil
 	}
@@ -367,7 +372,7 @@ func TestRealTablesNeverShowSampleRows(t *testing.T) {
 	if s.Source(r).Text != "" {
 		t.Error("made-up source")
 	}
-	if res := s.Run("shop", "shop", 1, "select * from users"); res.Ran || !strings.HasPrefix(res.Status, "Not run") {
+	if res := s.Run(context.Background(), "shop", "shop", 1, "select * from users"); res.Ran || !res.Failed || !strings.HasPrefix(res.Status, "Not connected") {
 		t.Error(res)
 	}
 	if _, err := s.Value(r, 0, 0); err == nil {

@@ -152,8 +152,19 @@ export interface Result {
      * different for every run
      */
     "id": number;
+
+    /**
+     * there are rows to show
+     */
     "ran": boolean;
+    "failed": boolean;
     "status": string;
+    "notices": string[] | null;
+
+    /**
+     * "open" or "aborted" when the session is left inside a transaction.
+     */
+    "transaction": string;
     "page": Page;
 }
 

@@ -178,9 +178,6 @@ func (p *Postgres) ReadRows(ctx context.Context, q TableQuery) (Block, error) {
 			row := make([]Value, len(cells))
 			for i, cell := range cells {
 				row[i] = pgCell(out.Columns[i].Type, cell)
-				if row[i].Kind == Array {
-					row[i].Text = string(cell)
-				}
 			}
 			out.Rows = append(out.Rows, row)
 		}

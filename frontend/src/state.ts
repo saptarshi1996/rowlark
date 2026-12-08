@@ -19,6 +19,7 @@ export interface Tab {
   desc: boolean;
   sql: string;
   result: Result | null;
+  running: boolean;
   unsaved: number;
 }
 
@@ -40,7 +41,7 @@ export const current = (s: Space) => s.tabs.find((t) => t.id === s.cur);
 
 export const refOf = (conn: string, t: Tab): Ref => ({ conn, db: t.db, schema: t.schema, name: t.name, kind: t.kind });
 
-const blank = { name: "", schema: "", kind: "", part: "Columns", where: "", filtering: false, sort: -1, desc: false, sql: "", result: null, unsaved: 0 };
+const blank = { name: "", schema: "", kind: "", part: "Columns", where: "", filtering: false, sort: -1, desc: false, sql: "", result: null, running: false, unsaved: 0 };
 
 function add(s: Space, tab: Omit<Tab, "id">): Space {
   return { ...s, tabs: [...s.tabs, { ...tab, id: s.next }], cur: s.next, next: s.next + 1 };
@@ -56,12 +57,12 @@ export function openObject(s: Space, db: string, schema: string, kind: string, n
 }
 
 /** Opens a query tab holding sql. Nothing runs until the user says so. */
-export function newQuery(s: Space, sql: string): Space {
+export function newQuery(s: Space, sql: string, db = s.db): Space {
   // The lowest number no open query has, so closing them all starts again at 1.
   const taken = new Set(s.tabs.filter((t) => !t.name).map((t) => t.title));
   let n = 1;
   while (taken.has(`Query ${n}`)) n++;
-  return add(s, { ...blank, title: `Query ${n}`, db: s.db, view: "sql", sql });
+  return add({ ...s, db }, { ...blank, title: `Query ${n}`, db, view: "sql", sql });
 }
 
 export function patchTab(s: Space, id: number, patch: Partial<Tab>): Space {

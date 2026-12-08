@@ -41,6 +41,9 @@ type Postgres struct {
 	readersMu sync.Mutex
 	readers   map[readerKey]*reader // for reading rows; see rows.go
 	closing   closing
+
+	sessionsMu sync.Mutex
+	sessions   map[string]*Postgres // for the user's SQL in other databases
 }
 
 // postgresConfig translates Config into pgx's settings.
@@ -72,7 +75,11 @@ func ConnectPostgres(ctx context.Context, c Config, password string) (*Postgres,
 	if err != nil {
 		return nil, err
 	}
-	p := &Postgres{config: cfg, types: pgtype.NewMap(), readers: map[readerKey]*reader{}}
+	return openPostgres(ctx, cfg)
+}
+
+func openPostgres(ctx context.Context, cfg *pgx.ConnConfig) (*Postgres, error) {
+	p := &Postgres{config: cfg, types: pgtype.NewMap(), readers: map[readerKey]*reader{}, sessions: map[string]*Postgres{}}
 	p.closing.start()
 	main := cfg.Copy()
 	main.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
@@ -80,6 +87,7 @@ func ConnectPostgres(ctx context.Context, c Config, password string) (*Postgres,
 		defer p.noticeMu.Unlock()
 		p.notices = append(p.notices, Notice{Severity: n.SeverityUnlocalized, Message: n.Message})
 	}
+	var err error
 	if p.conn, err = pgx.ConnectConfig(ctx, main); err != nil {
 		return nil, fmt.Errorf("connection failed: %w", err)
 	}
@@ -88,7 +96,12 @@ func ConnectPostgres(ctx context.Context, c Config, password string) (*Postgres,
 
 func (p *Postgres) Close() error {
 	ctx := context.Background()
-	p.closing.cancel() // stops reads still running
+	p.closing.cancel() // stops what is still running
+	p.sessionsMu.Lock()
+	defer p.sessionsMu.Unlock()
+	for _, s := range p.sessions {
+		_ = s.Close()
+	}
 	p.readersMu.Lock()
 	defer p.readersMu.Unlock()
 	for _, r := range p.readers {
@@ -98,14 +111,48 @@ func (p *Postgres) Close() error {
 		}
 		r.mu.Unlock()
 	}
+	// The same order as Run, which looks types up while it holds mu.
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 	if p.meta != nil {
 		_ = p.meta.Close(ctx)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	return p.conn.Close(ctx)
+}
+
+// In opens a connection per database: a Postgres connection cannot change
+// the database it is in.
+func (p *Postgres) In(ctx context.Context, database string) (Session, error) {
+	if p.closing.done.Err() != nil {
+		return nil, errClosed
+	}
+	if database == "" || database == p.config.Database {
+		return p, nil
+	}
+	p.sessionsMu.Lock()
+	defer p.sessionsMu.Unlock()
+	if s := p.sessions[database]; s != nil && !s.lost() {
+		return s, nil
+	}
+	cfg := p.config.Copy()
+	cfg.Database = database
+	s, err := openPostgres(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	p.sessions[database] = s
+	return s, nil
+}
+
+// lost reports a connection that has died. A busy one has not.
+func (p *Postgres) lost() bool {
+	if !p.mu.TryLock() {
+		return false
+	}
+	defer p.mu.Unlock()
+	return p.conn.IsClosed()
 }
 
 func (p *Postgres) Ping(ctx context.Context) (string, error) {
@@ -168,6 +215,8 @@ func (p *Postgres) takeNotices(b *batcher) error {
 // Run streams the results of sql, which may hold several statements.
 // Cancelling ctx cancels the query on the server and keeps the connection.
 func (p *Postgres) Run(ctx context.Context, sql string, emit Emit) (summary Summary, err error) {
+	ctx, done := p.closing.with(ctx)
+	defer done()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if ctx.Err() != nil {
@@ -348,7 +397,11 @@ func pgCell(typ string, raw []byte) Value {
 	if !utf8.Valid(raw) {
 		return Value{Kind: Bytes, Text: string(raw)}
 	}
-	return pgValue(typ, string(raw))
+	v := pgValue(typ, string(raw))
+	if v.Kind == Array {
+		v.Text = string(raw) // the server's own writing of it
+	}
+	return v
 }
 
 // pgValue maps a type name and the server's text to a Value.

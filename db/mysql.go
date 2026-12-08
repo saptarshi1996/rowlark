@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
@@ -32,6 +33,11 @@ type MySQL struct {
 	connector driver.Connector
 	readers   *sql.DB // one statement at a time, for reading rows; see rows.go
 	closing   closing
+
+	config     *mysql.Config
+	timeout    time.Duration
+	sessionsMu sync.Mutex
+	sessions   map[string]*MySQL // for the user's SQL in other databases
 }
 
 // MariaDB reports whether the server says it is MariaDB.
@@ -106,6 +112,10 @@ func ConnectMySQL(ctx context.Context, c Config, password string) (*MySQL, error
 	if err != nil {
 		return nil, err
 	}
+	return openMySQL(ctx, cfg, c.Timeout)
+}
+
+func openMySQL(ctx context.Context, cfg *mysql.Config, timeout time.Duration) (*MySQL, error) {
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err
@@ -116,10 +126,11 @@ func ConnectMySQL(ctx context.Context, c Config, password string) (*MySQL, error
 	if err != nil {
 		return nil, err
 	}
-	m := &MySQL{pool: sql.OpenDB(connector), connector: readers, readers: sql.OpenDB(readers)}
+	m := &MySQL{pool: sql.OpenDB(connector), connector: readers, readers: sql.OpenDB(readers),
+		config: cfg, timeout: timeout, sessions: map[string]*MySQL{}}
 	m.readers.SetMaxOpenConns(4)
 	m.closing.start()
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if m.conn, err = m.pool.Conn(ctx); err == nil {
 		err = m.conn.QueryRowContext(ctx, "SELECT VERSION(), CONNECTION_ID()").Scan(&m.version, &m.id)
@@ -132,7 +143,12 @@ func ConnectMySQL(ctx context.Context, c Config, password string) (*MySQL, error
 }
 
 func (m *MySQL) Close() error {
-	m.closing.cancel() // stops reads still running
+	m.closing.cancel() // stops what is still running
+	m.sessionsMu.Lock()
+	defer m.sessionsMu.Unlock()
+	for _, s := range m.sessions {
+		_ = s.Close()
+	}
 	_ = m.readers.Close()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -140,6 +156,39 @@ func (m *MySQL) Close() error {
 		_ = m.conn.Close()
 	}
 	return m.pool.Close()
+}
+
+// In opens a connection per database, as Postgres must, so that a tab of one
+// database never runs in another because of what was done elsewhere.
+func (m *MySQL) In(ctx context.Context, database string) (Session, error) {
+	if m.closing.done.Err() != nil {
+		return nil, errClosed
+	}
+	if database == "" || database == m.config.DBName {
+		return m, nil
+	}
+	m.sessionsMu.Lock()
+	defer m.sessionsMu.Unlock()
+	if s := m.sessions[database]; s != nil && !s.lost(ctx) {
+		return s, nil
+	}
+	cfg := m.config.Clone()
+	cfg.DBName = database
+	s, err := openMySQL(ctx, cfg, m.timeout)
+	if err != nil {
+		return nil, err
+	}
+	m.sessions[database] = s
+	return s, nil
+}
+
+// lost reports a connection that has died. A busy one has not.
+func (m *MySQL) lost(ctx context.Context) bool {
+	if !m.mu.TryLock() {
+		return false
+	}
+	defer m.mu.Unlock()
+	return m.conn.PingContext(ctx) != nil
 }
 
 func (m *MySQL) Ping(ctx context.Context) (string, error) {
@@ -186,6 +235,8 @@ func (m *MySQL) TransactionState(ctx context.Context) (TxState, error) {
 // Run streams the results of sql. Cancelling ctx stops it with KILL QUERY, so
 // the connection and its session survive.
 func (m *MySQL) Run(ctx context.Context, query string, emit Emit) (summary Summary, err error) {
+	ctx, done := m.closing.with(ctx)
+	defer done()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ctx.Err() != nil {

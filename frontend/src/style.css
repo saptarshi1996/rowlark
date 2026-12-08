@@ -133,6 +133,8 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .message { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .message.bad { color: var(--bad); }
 .pend { color: var(--warn); font-weight: 600; }
+.where { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.notices { flex: none; max-height: 96px; overflow: auto; padding: 8px 16px; border-bottom: 1px solid var(--line); color: var(--warn); font-family: var(--mono); font-size: 0.86em; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 .filter { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--side); border-bottom: 1px solid var(--line); }
 .filter label { font: 600 0.85em var(--mono); color: var(--accent); }
 .in { flex: 1; width: 100%; min-width: 0; height: 34px; padding: 0 10px; background: var(--field); border: 1px solid var(--line); border-radius: 7px; }

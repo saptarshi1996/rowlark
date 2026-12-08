@@ -364,10 +364,14 @@ func (s *Service) Warning(sql string) string { return model.Destructive(sql) }
 // Result is what running a query gave. The rows stay here: Page is the first
 // block, and Results has the rest.
 type Result struct {
-	ID     int    `json:"id"` // different for every run
-	Ran    bool   `json:"ran"`
-	Status string `json:"status"`
-	Page   Page   `json:"page"`
+	ID      int      `json:"id"`  // different for every run
+	Ran     bool     `json:"ran"` // there are rows to show
+	Failed  bool     `json:"failed"`
+	Status  string   `json:"status"`
+	Notices []string `json:"notices"`
+	// "open" or "aborted" when the session is left inside a transaction.
+	Transaction string `json:"transaction"`
+	Page        Page   `json:"page"`
 }
 
 // resultKey is where the result of one SQL tab is kept.
@@ -375,18 +379,19 @@ func resultKey(conn string, tab int) string { return conn + "\x00" + strconv.Ito
 
 func noRows() Page { return Page{Columns: []Column{}, Rows: []Row{}} }
 
-// Run answers the one query the sample data understands.
-func (s *Service) Run(conn, db string, tab int, sql string) Result {
+// Run sends sql, exactly as given, to a database. On the sample data it answers
+// the one query that understands.
+func (s *Service) Run(ctx context.Context, conn, db string, tab int, sql string) Result {
+	if !s.sample() {
+		return s.run(ctx, conn, db, tab, sql)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.runs++
 	delete(s.results, resultKey(conn, tab))
-	if !s.sample() {
-		return Result{ID: s.runs, Status: "Not run: running SQL on a server is not connected yet.", Page: noRows()}
-	}
 	name, limit, ok := model.ParseSample(sql)
 	if !ok {
-		return Result{ID: s.runs, Status: "Not run: there is no database yet. Sample data answers: SELECT * FROM table [LIMIT n]", Page: noRows()}
+		return Result{ID: s.runs, Status: "Not run: there is no database yet. Sample data answers: SELECT * FROM table [LIMIT n]", Notices: []string{}, Page: noRows()}
 	}
 	src := s.table(Ref{Conn: conn, DB: db, Schema: s.schemaOf(conn, db, name), Name: name})
 	n := len(src.Rows)
@@ -400,13 +405,16 @@ func (s *Service) Run(conn, db string, tab int, sql string) Result {
 		result.Rows[i] = &model.Row{Values: r.Values}
 	}
 	s.results[resultKey(conn, tab)] = result
-	return Result{ID: s.runs, Ran: true, Status: fmt.Sprintf("%d rows (sample data)", n), Page: page(result, nil, 0, 0, 0)}
+	return Result{ID: s.runs, Ran: true, Status: fmt.Sprintf("%d rows (sample data)", n), Notices: []string{}, Page: page(result, nil, 0, 0, 0)}
 }
 
 // Results is a block of the rows a SQL tab's last run gave.
 func (s *Service) Results(conn string, tab, offset, limit int) Page {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.sample() {
+		return s.output[resultKey(conn, tab)].page(offset, limit)
+	}
 	t := s.results[resultKey(conn, tab)]
 	if t == nil {
 		return noRows()
@@ -418,6 +426,9 @@ func (s *Service) Results(conn string, tab, offset, limit int) Page {
 func (s *Service) ResultValue(conn string, tab, row, col int) (Cell, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.sample() {
+		return s.output[resultKey(conn, tab)].value(row, col)
+	}
 	t := s.results[resultKey(conn, tab)]
 	if t == nil || row < 0 || row >= len(t.Rows) || col < 0 || col >= len(t.Columns) {
 		return Cell{}, errors.New("there is no such cell")
@@ -425,11 +436,17 @@ func (s *Service) ResultValue(conn string, tab, row, col int) (Cell, error) {
 	return cellOf(t.Rows[row], col), nil
 }
 
-// CloseResult lets go of a closed tab's rows.
+// CloseResult lets go of a closed tab's rows, stopping its query.
 func (s *Service) CloseResult(conn string, tab int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.results, resultKey(conn, tab))
+	k := resultKey(conn, tab)
+	if r := s.running[k]; r != nil {
+		r.cancel()
+		delete(s.running, k)
+	}
+	delete(s.results, k)
+	delete(s.output, k)
 }
 
 // schemaOf finds the first schema holding an object of that name, so that a

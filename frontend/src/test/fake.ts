@@ -1,6 +1,6 @@
 // A small stand-in for the Go service, enough to drive every screen.
 import { vi } from "vitest";
-import type { Api, Column, Connection, Database, Page, Query, Ref, Row, System } from "../types";
+import type { Api, Column, Connection, Database, Page, Query, Ref, Result, Row, System } from "../types";
 
 export const LONG = "acme-corporation-eu-central-1-production-read-replica-for-finance-reporting";
 export const NASTY = '<img src=x onerror="window.hacked=1">';
@@ -124,14 +124,15 @@ export function fake(rows = 5) {
       r.kind === "Sequences" ? { text: "", properties: text(["Property", "Value"], ["Start", "1"]) } : { text: `CREATE ${r.name}`, properties: text([]) },
     ),
     Warning: vi.fn(async (sql: string) => (/^drop/i.test(sql) ? "DROP removes the object and everything in it." : "")),
-    Run: vi.fn(async (_conn: string, _db: string, tab: number, sql: string) => {
+    Run: vi.fn(async (_conn: string, _db: string, tab: number, sql: string): Promise<Result> => {
       const ran = sql.startsWith("select");
       if (ran) results.set(tab, data);
       else results.delete(tab);
       return ran
-        ? { id: ++runs, ran, status: `${rows} rows (sample data)`, page: pageOf(data, 0, 1000) }
-        : { id: ++runs, ran, status: "Not run: there is no database yet.", page: text([]) };
+        ? { id: ++runs, ran, failed: false, notices: [], transaction: "", status: `${rows} rows (sample data)`, page: pageOf(data, 0, 1000) }
+        : { id: ++runs, ran, failed: false, notices: [], transaction: "", status: "Not run: there is no database yet.", page: text([]) };
     }),
+    Stop: vi.fn(async (_conn: string, _tab: number) => {}),
     Results: vi.fn(async (_conn: string, tab: number, offset: number, limit: number) => (results.has(tab) ? pageOf(results.get(tab)!, offset, limit) : text([]))),
     ResultValue: vi.fn(async (_conn: string, tab: number, row: number, col: number) => ({ ...results.get(tab)![row].cells[col] })),
     CloseResult: vi.fn(async (_conn: string, tab: number) => void results.delete(tab)),

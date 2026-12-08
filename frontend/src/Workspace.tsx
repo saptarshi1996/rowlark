@@ -63,7 +63,9 @@ export function Workspace({ api, system, space, update, home, find, act, toast, 
   );
 
   const view: ViewProps | undefined = tab && {
-    api, system, conn: connection.name, tab, query, toast, say,
+    api, system, conn: connection.name, tab, toast, say,
+    // SQL written about an object runs where the object is.
+    query: (sql: string) => update((s) => newQuery(s, sql, tab.db)),
     note: note.tab === tab.id ? note : { text: "" },
     patch: (patch) => update((s) => patchTab(s, tab.id, patch)),
   };
@@ -113,7 +115,7 @@ export function Workspace({ api, system, space, update, home, find, act, toast, 
           <div className="tabs" role="tablist">
             {space.tabs.map((t) => (
               <div key={t.id} className={t.id === space.cur ? "tab on" : "tab"}>
-                <button role="tab" aria-selected={t.id === space.cur} className="name" onClick={() => update((s) => ({ ...s, cur: t.id }))}>
+                <button role="tab" aria-selected={t.id === space.cur} className="name" onClick={() => update((s) => ({ ...s, cur: t.id, db: t.db }))}>
                   {t.name && <KindIcon kind={t.kind} />}
                   <span className="cut">{t.title}</span>
                   {t.unsaved > 0 && <span className="dot">●</span>}

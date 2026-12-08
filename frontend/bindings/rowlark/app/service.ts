@@ -16,7 +16,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * CloseResult lets go of a closed tab's rows.
+ * CloseResult lets go of a closed tab's rows, stopping its query.
  */
 export function CloseResult(conn: string, tab: number): $CancellablePromise<void> {
     return $Call.ByID(927873309, conn, tab);
@@ -159,7 +159,8 @@ export function Rows(r: $models.Ref, q: $models.Query): $CancellablePromise<$mod
 }
 
 /**
- * Run answers the one query the sample data understands.
+ * Run sends sql, exactly as given, to a database. On the sample data it answers
+ * the one query that understands.
  */
 export function Run(conn: string, db: string, tab: number, sql: string): $CancellablePromise<$models.Result> {
     return $Call.ByID(1823341685, conn, db, tab, sql);
@@ -182,6 +183,13 @@ export function SelectSQL(r: $models.Ref): $CancellablePromise<string> {
 
 export function Source(r: $models.Ref): $CancellablePromise<$models.Source> {
     return $Call.ByID(2525129285, r);
+}
+
+/**
+ * Stop cancels the query of a SQL tab on the server. What it had returned stays.
+ */
+export function Stop(conn: string, tab: number): $CancellablePromise<void> {
+    return $Call.ByID(514103448, conn, tab);
 }
 
 /**

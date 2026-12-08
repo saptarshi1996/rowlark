@@ -2,7 +2,7 @@
 
 A fast, small desktop database client for **PostgreSQL** and **MySQL/MariaDB**.
 
-> **Status: early development.** The app saves connections (passwords in the macOS Keychain), connects, lists what is in your databases, and shows the rows of tables and views, which the server filters and sorts. Structure, running SQL and editing do not work against a server yet; start it with `ROWLARK_SAMPLE=1` to try those screens on made-up data.
+> **Status: early development.** The app saves connections (passwords in the macOS Keychain), connects, lists what is in your databases, shows the rows of tables and views, which the server filters and sorts, and runs your SQL. Structure and editing do not work against a server yet; start it with `ROWLARK_SAMPLE=1` to try those screens on made-up data.
 
 ## Tech stack
 
