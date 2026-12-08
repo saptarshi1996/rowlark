@@ -49,7 +49,10 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 /* home */
 .welcome { flex: 1; display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .wl { background: var(--side); border-right: 1px solid var(--line); padding: 32px 20px; display: flex; flex-direction: column; gap: 6px; }
-.wl h1 { margin: 0 8px 20px; font-size: 28px; letter-spacing: -.01em; }
+.wl h1 { display: flex; align-items: center; gap: 12px; margin: 0 8px 20px; font-size: 28px; letter-spacing: -.01em; }
+.logo { width: 40px; height: 40px; stroke: none; }
+.logo .tile { fill: var(--accent); }
+.logo .lark, .logo .lark path { fill: var(--on-accent); }
 .wl > .btn { height: 38px; justify-content: flex-start; }
 .wl > .btn kbd { margin-left: auto; }
 .about { margin: auto -20px -32px; height: 52px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 10px 0 28px; border-top: 1px solid var(--line); font-size: 0.88em; }

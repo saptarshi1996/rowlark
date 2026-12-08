@@ -22,6 +22,21 @@ export const Icon = ({ name }: { name: keyof typeof shapes }) => (
   <svg viewBox="0 0 16 16" aria-hidden="true">{shapes[name]}</svg>
 );
 
+/** Our mark: a lark whose tail is three rows. The same drawing as assets/icon.svg. */
+export const Logo = () => (
+  <svg className="logo" viewBox="0 0 100 100" aria-hidden="true">
+    <rect className="tile" width="100" height="100" rx="23" />
+    <g className="lark" transform="translate(-1 3)">
+      <path d="M44 50C44 35 54 28 63 28L62 18L71 27C77 30 80 35 80 40C80 62 66 76 46 76L44 76Z" />
+      <path d="M79 36L92 41L79 47Z" />
+      <rect x="18" y="48" width="30" height="8" rx="4" />
+      <rect x="10" y="58" width="38" height="8" rx="4" />
+      <rect x="22" y="68" width="30" height="8" rx="4" />
+      <circle className="tile" cx="68" cy="40" r="3.5" />
+    </g>
+  </svg>
+);
+
 const kindIcons: Record<string, keyof typeof shapes> = {
   Tables: "table", Views: "view", "Materialized views": "view", Functions: "func", Procedures: "func", Sequences: "list", Types: "list",
 };

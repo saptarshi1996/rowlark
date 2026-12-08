@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- A lark whose tail is three rows. The margin around the tile is macOS's.
+       After changing it, remake icon.icns: render at 1024 with
+       `sips -s format png`, scale into an .iconset folder with `sips -z`,
+       then `iconutil -c icns`. -->
+  <g transform="translate(100 100) scale(8.24)">
+    <rect width="100" height="100" rx="23" fill="#6ea8fe"/>
+    <g fill="#08111f" transform="translate(-1 3)">
+      <path d="M44 50C44 35 54 28 63 28L62 18L71 27C77 30 80 35 80 40C80 62 66 76 46 76L44 76Z"/>
+      <path d="M79 36L92 41L79 47Z"/>
+      <rect x="18" y="48" width="30" height="8" rx="4"/>
+      <rect x="10" y="58" width="38" height="8" rx="4"/>
+      <rect x="22" y="68" width="30" height="8" rx="4"/>
+      <circle cx="68" cy="40" r="3.5" fill="#6ea8fe"/>
+    </g>
+  </g>
+</svg>

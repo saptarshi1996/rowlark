@@ -781,3 +781,11 @@ describe("very large tables", () => {
     expect(firstShown()).toBe(now);
   });
 });
+
+describe("the logo", () => {
+  it("stands beside the name, and says nothing to a screen reader", async () => {
+    await home();
+    const title = screen.getByRole("heading", { level: 1, name: "Rowlark" });
+    expect(title.querySelector("svg.logo")?.getAttribute("aria-hidden")).toBe("true");
+  });
+});

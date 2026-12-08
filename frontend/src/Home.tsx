@@ -1,5 +1,5 @@
 import type { Connection, Home as HomeData } from "./types";
-import { Badge, Icon } from "./ui";
+import { Badge, Icon, Logo } from "./ui";
 
 interface Props {
   home: HomeData;
@@ -22,7 +22,7 @@ export function Home({ home, connect, add, edit, remove, shortcuts, github }: Pr
   return (
     <div className="welcome">
       <div className="wl">
-        <h1>Rowlark</h1>
+        <h1><Logo />Rowlark</h1>
         <button className="btn primary" onClick={add}><Icon name="plus" />New connection<kbd>⌘N</kbd></button>
         <div className="about">
           <em>v{home.version}</em>

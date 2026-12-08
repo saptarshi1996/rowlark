@@ -1,26 +1,62 @@
+<div align="center">
+
+<img src="assets/icon.svg" alt="" width="128" height="128">
+
 # Rowlark
 
-A fast, small desktop database client for **PostgreSQL** and **MySQL/MariaDB**.
+**A fast, small desktop database client for PostgreSQL, MySQL and MariaDB.**
 
-> **Status: early development.** The app saves connections (passwords in the macOS Keychain), connects, lists what is in your databases, shows the rows of tables and views, which the server filters and sorts, and runs your SQL. Structure and editing do not work against a server yet; start it with `ROWLARK_SAMPLE=1` to try those screens on made-up data.
+[Features](#features) · [Build it](#build-it) · [Development](#development) · [Roadmap](PLAN.md)
 
-## Tech stack
+<img src="assets/screenshot.png" alt="Rowlark showing the users table, with the database tree on the left" width="900">
 
-Go, with a TypeScript and React UI drawn by the system's own web view through [Wails](https://wails.io). No browser is bundled. Always dark.
+<sub>Shown with the built-in sample data.</sub>
+
+</div>
+
+> **Early development.** There are no releases yet, only macOS on Apple Silicon is supported, and editing data on a server is not finished.
+
+## Features
+
+- **Connections** with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
+- **Browsing** by database, schema and object, with quick search (⌘P).
+- **Large tables** load in blocks as you scroll. The server does the filtering and sorting.
+- **SQL** runs exactly as you typed it, with cancel, server errors, notices and transaction state.
+- **Values as stored.** Big integers, decimals, JSON and timestamps are shown as the server wrote them.
+- **A prompt before `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`.** Permissions stay the database's job.
+- **Small.** Go and the system's own web view; no browser is bundled. Always dark.
+
+### Not yet
+
+Saving cell edits, structure and source views, and export. Their screens can be tried on made-up data with `ROWLARK_SAMPLE=1`.
+
+## Build it
+
+You need Go (the version in `go.mod`), Node 22 or newer (to build only; it is not shipped) and the Xcode Command Line Tools (`xcode-select --install`). Full Xcode and an Apple account are not needed.
+
+```sh
+git clone https://github.com/saptarshi1996/rowlark.git
+cd rowlark
+scripts/package-app.sh && open Rowlark.app
+```
+
+To look around without a database:
+
+```sh
+ROWLARK_SAMPLE=1 Rowlark.app/Contents/MacOS/rowlark
+```
 
 ## Development
 
-You need Go (the version in `go.mod`), Node 22 or newer (to build only; it is not shipped) and, on macOS, the Xcode Command Line Tools (`xcode-select --install`). Full Xcode and an Apple account are not needed. Docker or Colima is only needed for database tests.
+Go for the backend, React and TypeScript for the UI, joined by [Wails](https://wails.io).
 
 ```sh
-scripts/package-app.sh && open Rowlark.app   # build and run the app
-ROWLARK_SAMPLE=1 Rowlark.app/Contents/MacOS/rowlark   # the same, on made-up data
-go test ./...                                # Go tests without databases
-(cd frontend && npm test)                    # UI tests
-scripts/gen-bindings.sh                      # after changing app/
+go test ./...                    # Go tests without databases
+(cd frontend && npm test)        # UI tests
+scripts/gen-bindings.sh          # after changing app/
 ```
 
-With the test databases (user, password and database are `rowlark` / `rowlark` / `rowlark_test`):
+The database tests need Docker or Colima. The test servers use `rowlark` / `rowlark` and the database `rowlark_test`.
 
 ```sh
 scripts/gen-test-certs.sh
