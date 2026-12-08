@@ -1,5 +1,5 @@
 // Command rowlark is the desktop app: a Go backend with a TypeScript UI drawn
-// by the system's own web view. The UI currently runs on sample data.
+// by the system's own web view.
 package main
 
 import (
@@ -17,10 +17,23 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// service is the saved connections, or made-up data when ROWLARK_SAMPLE is set:
+// rows, queries and edits only work on that so far.
+func service() *app.Service {
+	if os.Getenv("ROWLARK_SAMPLE") != "" {
+		return app.New()
+	}
+	path, err := app.DefaultPath()
+	if err != nil {
+		log.Fatal(err)
+	}
+	return app.Load(path)
+}
+
 func main() {
 	a := application.New(application.Options{
 		Name:     "Rowlark",
-		Services: []application.Service{application.NewService(app.New())},
+		Services: []application.Service{application.NewService(service())},
 		Assets:   application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		// Never leave Wails to pick: its debug log would include passwords.
 		Logger: app.Logger(os.Stderr),

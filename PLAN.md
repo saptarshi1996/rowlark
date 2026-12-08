@@ -42,11 +42,13 @@ Known quirks:
 Done:
 - [x] Postgres driver: connect, TLS, URL parsing, streaming, cancel, notices, transaction state, introspection, column origins
 - [x] MySQL/MariaDB driver: connect, TLS, streaming, cancel, transaction state
+- [x] Saved connections (settings in `connections.json`, passwords in the Keychain through `go-keyring`, which uses `/usr/bin/security`, so other programs run by the same user can ask for them) and the real database tree, read one database at a time
 - [x] UI on sample data, following the approved design: home page (edit and delete connections), connection menu and dialog, database › schema › object tree, data/structure/source views, query tabs, staged cell edits, search
 
 Next:
-- [ ] Connect the UI to the drivers; save connections; passwords in the Keychain
-- [ ] MySQL: introspection, notices (warnings), column origins, `mysql://` URLs
+- [ ] Connect the UI to the drivers: read rows and structure, run SQL, commit edits
+- [ ] MySQL: structure (columns, indexes, foreign keys) and view and routine source
+- [ ] MySQL: notices (warnings), column origins, `mysql://` URLs
 - [ ] Postgres: request TCP keepalive on the server
 - [ ] Re-test against the Rust version's edge cases (not all were ported; see Git history before 2026-12-03)
 - [ ] Page real tables and query results into the window, and export. The window already pages both and scrolls past browsers' height limits (`frontend/src/scroll.ts`), but only over sample data held in memory. For real tables, let the server filter and sort

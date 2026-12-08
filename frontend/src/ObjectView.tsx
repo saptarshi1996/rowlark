@@ -71,7 +71,7 @@ function Data(props: ViewProps) {
   useEffect(() => {
     if (!page) return;
     if (page.unsaved !== tab.unsaved) patch({ unsaved: page.unsaved });
-    if (page.problem) say({ text: page.problem, bad: true });
+    if (page.problem && !unreadable(page)) say({ text: page.problem, bad: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
@@ -109,10 +109,11 @@ function Data(props: ViewProps) {
   }
 
   const count = page?.matched ?? 0;
+  const missing = unreadable(page);
   return (
     <>
       {tab.filtering && <Filter where={tab.where} apply={(where) => { say({ text: "" }); patch({ where }); }} />}
-      {page ? (
+      {missing ? <div className="empty fill">{missing}</div> : page ? (
         <Grid numbered columns={page.columns} count={count} rowAt={rowAt} need={need}
           sort={{ col: tab.sort, desc: tab.desc }} onSort={sort}
           edit={editable ? { value: (row, col) => api.Value(ref, row.id, col), save: (row, col, text) => edit(row, col, text, false) } : undefined}
@@ -136,7 +137,7 @@ function Data(props: ViewProps) {
             <button className="btn primary" onClick={commit}>Commit<kbd>⌘S</kbd></button>
           </>
         )}
-        {page && <span>{count ? `1–${count} of ${page.total} rows` : `0 of ${page.total} rows`}</span>}
+        {page && !missing && <span>{count ? `1–${count} of ${page.total} rows` : `0 of ${page.total} rows`}</span>}
         {/* Hiding the bar also clears the filter, so rows are never hidden unseen. */}
         <button className="btn" aria-pressed={tab.filtering} onClick={() => { say({ text: "" }); patch({ filtering: !tab.filtering, where: "" }); }}>
           <Icon name="filter" />Filter
@@ -173,8 +174,12 @@ export function ContextMenu({ x, y, items, close }: {
   );
 }
 
+// Why there is nothing to draw at all, as against an empty table.
+const unreadable = (page: Page | null) => (page && !page.columns.length ? page.problem : "");
+
 /** A read-only table of text. */
 function Plain({ page, system }: { page: Page; system: System }) {
+  if (unreadable(page)) return <div className="empty fill">{page.problem}</div>;
   return (
     <Grid columns={page.columns} count={page.rows.length} rowAt={(i) => page.rows[i]}
       onCopy={(row, col) => void system.copy(row.cells[col].text)} />

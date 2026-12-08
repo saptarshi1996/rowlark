@@ -110,6 +110,7 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .item { flex: none; display: flex; align-items: center; gap: 10px; margin: 0 8px; padding-right: 10px; height: 32px; border-radius: 7px; color: var(--text2); }
 .item svg { color: var(--muted); }
 .item:hover { background: var(--head); }
+.item.loading { padding-left: 56px; color: var(--muted); }
 .item.on { background: var(--sel); color: var(--text); }
 .item.on svg { color: var(--accent); }
 .item em { margin-left: auto; flex: none; font-style: normal; color: var(--faint); font-size: 0.85em; font-variant-numeric: tabular-nums; }
@@ -186,6 +187,10 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .row > label { text-align: right; color: var(--muted); }
 .two { display: flex; gap: 10px; align-items: center; }
 .in.port { flex: 0 0 90px; }
+.secret { display: flex; position: relative; }
+.secret .in { padding-right: 40px; }
+.secret button { position: absolute; top: 3px; right: 3px; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 5px; color: var(--muted); }
+.secret button:hover { background: var(--raised); color: var(--text); }
 /* Our own arrow: the system's one sits flush against the border. */
 .pick { display: flex; position: relative; }
 .pick select { appearance: none; -webkit-appearance: none; padding-right: 36px; }

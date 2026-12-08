@@ -5,13 +5,13 @@ import type { Workspace } from "../types";
 const connection = { name: "c", engine: "MySQL", address: "a", server: "MySQL" };
 const data = (...names: string[]): Workspace => ({
   connection,
-  databases: names.map((name) => ({ name, schemas: [{ name: "", folders: [{ kind: "Tables", objects: [{ name: "t", estimate: "" }] }] }] })),
+  databases: names.map((name) => ({ name, loaded: true, schemas: [{ name: "", folders: [{ kind: "Tables", objects: [{ name: "t", estimate: "" }] }] }] })),
 });
 
 describe("state", () => {
   it("opens nothing for an empty database", () => {
     expect(newSpace({ connection, databases: [] }).tabs).toEqual([]);
-    expect(newSpace({ connection, databases: [{ name: "d", schemas: [] }] }).tabs).toEqual([]);
+    expect(newSpace({ connection, databases: [{ name: "d", loaded: true, schemas: [] }] }).tabs).toEqual([]);
   });
 
   it("closes tabs of databases that are gone", () => {

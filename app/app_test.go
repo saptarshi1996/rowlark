@@ -40,7 +40,7 @@ func TestListsAreNeverNull(t *testing.T) {
 	check := func(name string, v any) { noNil(t, name, reflect.ValueOf(v)) }
 	check("Home", s.Home())
 	for _, c := range s.Home().Connections {
-		w, err := s.Open(c.Name)
+		w, err := s.Open(context.Background(), c.Name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,9 @@ func TestListsAreNeverNull(t *testing.T) {
 	check("Run", s.Run("local-postgres", "rowlark_test", 1, "nonsense"))
 	check("Results", s.Results("local-postgres", 1, 0, 10))
 	for _, name := range s.Home().Connections {
-		s.Delete(name.Name)
+		if err := s.Delete(name.Name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	check("empty", s.Home())
 }
@@ -85,7 +87,7 @@ func TestRecent(t *testing.T) {
 		t.Fatal(h.Recent[0])
 	}
 	for _, name := range []string{"legacy-crm", "inventory"} {
-		if _, err := s.Open(name); err != nil {
+		if _, err := s.Open(context.Background(), name); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -93,13 +95,13 @@ func TestRecent(t *testing.T) {
 	if len(h.Recent) != recentLimit || h.Recent[0] != (Recent{"inventory", "Just now"}) || h.Recent[1].Name != "legacy-crm" {
 		t.Fatal(h.Recent)
 	}
-	if _, err := s.Open("nope"); err == nil {
+	if _, err := s.Open(context.Background(), "nope"); err == nil {
 		t.Fatal("opened a connection that does not exist")
 	}
 }
 
 func TestOpenTree(t *testing.T) {
-	w, err := New().Open("local-mysql8")
+	w, err := New().Open(context.Background(), "local-mysql8")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +357,7 @@ func TestAdd(t *testing.T) {
 	if err != nil || name != "Local PostgreSQL" {
 		t.Fatal(name, err)
 	}
-	w, err := s.Open(name)
+	w, err := s.Open(context.Background(), name)
 	if err != nil || w.Connection.Address != "app@db.example.com:5432" || w.Databases[0].Name != "default" ||
 		w.Databases[0].Schemas[0].Name != "public" {
 		t.Fatalf("%+v %v", w, err)
@@ -367,7 +369,7 @@ func TestAdd(t *testing.T) {
 	if _, err := s.Save("", f); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := s.Open("mine"); w.Databases[0].Schemas[0].Name != "" || w.Connection.Address != "db.example.com:5432" {
+	if w, _ := s.Open(context.Background(), "mine"); w.Databases[0].Schemas[0].Name != "" || w.Connection.Address != "db.example.com:5432" {
 		t.Fatalf("%+v", w)
 	}
 }
@@ -408,29 +410,25 @@ func TestFromURL(t *testing.T) {
 func TestConnectionTest(t *testing.T) {
 	s := New()
 	f := Form{Engine: "PostgreSQL", Host: "127.0.0.1", Port: "1", Password: "zzsecret"}
-	if err := s.Test(context.Background(), Form{}); err == nil {
+	if err := s.Test(context.Background(), "", Form{}); err == nil {
 		t.Fatal("tested nothing")
 	}
 
 	// The real dial: nothing listens on port 1.
 	for _, engine := range []string{"PostgreSQL", "MySQL", "MariaDB"} {
 		f.Engine = engine
-		if err := s.Test(context.Background(), f); err == nil || strings.Contains(err.Error(), "zzsecret") {
+		if err := s.Test(context.Background(), "", f); err == nil || strings.Contains(err.Error(), "zzsecret") {
 			t.Fatal(engine, err)
 		}
 	}
 
-	old := dial
-	t.Cleanup(func() { dial = old })
 	for _, want := range []error{nil, errors.New("refused")} {
-		dial = func(_ context.Context, _ string, c db.Config, password string) error {
-			if password != "zzsecret" || c.Port != 1 {
-				t.Fatal("wrong settings", c)
-			}
-			return want
-		}
-		if err := s.Test(context.Background(), f); err != want {
+		made := fakeServers(t, map[string]error{"ping": want})
+		if err := s.Test(context.Background(), "", f); err != want {
 			t.Fatal(err)
+		}
+		if d := (*made)[0]; d.password != "zzsecret" || !d.closed {
+			t.Fatal("wrong password, or left open")
 		}
 	}
 }

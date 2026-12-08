@@ -2,10 +2,12 @@
 // so it is tested like any other package. Everything it returns is plain text
 // and numbers: values stay exactly as the server wrote them.
 //
-// The app still runs on sample data. Only Test reaches a real server.
+// Load works with saved connections and real servers, as far as listing what is
+// in them. New is made-up data, which also has rows, queries and edits.
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"rowlark/db"
 	"rowlark/model"
 )
 
@@ -39,13 +42,20 @@ type Service struct {
 	data    map[string]*held
 	results map[string]*model.Table // the last run of each SQL tab
 	runs    int
-	now     func() time.Time
+
+	// Only for saved connections; see Load.
+	path     string // where they are kept, "" for sample data
+	settings map[string]settings
+	live     map[string]db.Driver // the open connections
+	problem  error                // why the file could not be read
+	now      func() time.Time
 }
 
 // New starts on sample data.
 func New() *Service {
 	conns := model.SampleConnections()
-	return &Service{conns: conns, recent: recentFrom(conns), data: map[string]*held{}, results: map[string]*model.Table{}, now: time.Now}
+	return &Service{conns: conns, recent: recentFrom(conns), data: map[string]*held{}, results: map[string]*model.Table{}, now: time.Now,
+		settings: map[string]settings{}, live: map[string]db.Driver{}}
 }
 
 // Connection is a saved connection without anything secret.
@@ -66,6 +76,7 @@ type Home struct {
 	Repository  string       `json:"repository"`
 	Connections []Connection `json:"connections"`
 	Recent      []Recent     `json:"recent"`
+	Problem     string       `json:"problem"` // why saved connections are missing
 }
 
 func summary(c model.Connection) Connection {
@@ -79,6 +90,9 @@ func (s *Service) Home() Home {
 	h := Home{Version: Version, Repository: Repository, Connections: []Connection{}, Recent: []Recent{}}
 	for _, c := range s.conns {
 		h.Connections = append(h.Connections, summary(c))
+	}
+	if s.problem != nil {
+		h.Problem = s.problem.Error()
 	}
 	for _, name := range s.recent[:min(len(s.recent), recentLimit)] {
 		if i := s.index(name); i >= 0 {
@@ -106,6 +120,7 @@ type Schema struct {
 type Database struct {
 	Name    string   `json:"name"`
 	Schemas []Schema `json:"schemas"`
+	Loaded  bool     `json:"loaded"` // false until it has been looked into
 }
 
 // Workspace is an open connection with the tree of what is in it.
@@ -128,21 +143,33 @@ func (s *Service) find(name string) (model.Connection, error) {
 	return s.conns[i], nil
 }
 
-// Open reads a connection's tree and moves it to the front of the recent list.
-func (s *Service) Open(name string) (Workspace, error) {
+// used moves a connection to the front of the recent list. The lock must be held.
+func (s *Service) used(name string) {
+	s.conns[s.index(name)].LastUsed = s.now()
+	s.recent = slices.DeleteFunc(s.recent, func(n string) bool { return n == name })
+	s.recent = slices.Insert(s.recent, 0, name)
+}
+
+// Open connects and reads a connection's tree. ctx ends if the window stops
+// waiting.
+func (s *Service) Open(ctx context.Context, name string) (Workspace, error) {
+	if !s.sample() {
+		return s.open(ctx, name)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.find(name)
 	if err != nil {
 		return Workspace{}, err
 	}
-	s.conns[s.index(name)].LastUsed = s.now()
-	s.recent = slices.DeleteFunc(s.recent, func(n string) bool { return n == name })
-	s.recent = slices.Insert(s.recent, 0, name)
+	s.used(name)
+	return Workspace{Connection: summary(c), Databases: sampleTree(c)}, nil
+}
 
-	w := Workspace{Connection: summary(c), Databases: []Database{}}
+func sampleTree(c model.Connection) []Database {
+	databases := []Database{}
 	for _, d := range c.Databases {
-		database := Database{Name: d.Name, Schemas: []Schema{}}
+		database := Database{Name: d.Name, Schemas: []Schema{}, Loaded: true}
 		for _, sc := range d.Schemas {
 			schema := Schema{Name: sc.Name, Folders: []Folder{}}
 			for _, f := range sc.Folders {
@@ -154,30 +181,51 @@ func (s *Service) Open(name string) (Workspace, error) {
 			}
 			database.Schemas = append(database.Schemas, schema)
 		}
-		w.Databases = append(w.Databases, database)
+		databases = append(databases, database)
 	}
-	return w, nil
+	return databases
 }
 
-// Delete removes a connection from the list and forgets its staged edits. The
-// database is not touched.
-func (s *Service) Delete(name string) {
+// Delete removes a connection, its password and its staged edits. The database
+// is not touched.
+func (s *Service) Delete(name string) error {
+	s.Disconnect(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if c, ok := s.settings[name]; ok {
+		if s.problem != nil {
+			return s.problem
+		}
+		if err := forgetPassword(c.ID); err != nil {
+			return err
+		}
+		list := slices.DeleteFunc(s.list(), func(other settings) bool { return other.Name == name })
+		if err := s.write(list); err != nil {
+			return err
+		}
+		delete(s.settings, name)
+	}
 	s.rename(name, "")
 	s.conns = slices.DeleteFunc(s.conns, func(c model.Connection) bool { return c.Name == name })
+	return nil
 }
 
-// Disconnect throws away the staged edits and results of a connection.
+// Disconnect closes a connection and throws away its staged edits and results.
 func (s *Service) Disconnect(name string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for key, t := range s.data {
 		if strings.HasPrefix(key, name+"\x00") {
 			t.Discard()
 		}
 	}
 	move(s.results, name, "")
+	d := s.live[name]
+	delete(s.live, name)
+	s.mu.Unlock()
+	// Closing waits for anything still running, so not while holding the lock.
+	if d != nil {
+		_ = d.Close()
+	}
 }
 
 // Unsaved counts the staged edits of one connection.
@@ -201,6 +249,10 @@ func (s *Service) rename(old, name string) {
 	}
 	move(s.data, old, name)
 	move(s.results, old, name)
+	if d := s.live[old]; d != nil && name != "" {
+		s.live[name] = d
+		delete(s.live, old)
+	}
 	if i := slices.Index(s.recent, old); i >= 0 {
 		if name == "" {
 			s.recent = slices.Delete(s.recent, i, i+1)

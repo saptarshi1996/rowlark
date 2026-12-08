@@ -12,13 +12,13 @@ const folder = (kind: string, ...names: string[]) => ({ kind, objects: names.map
 
 const tree = (): Database[] => [
   {
-    name: "rowlark_test",
+    name: "rowlark_test", loaded: true,
     schemas: [
       { name: "public", folders: [folder("Tables", "users", "orders"), folder("Views", "active_users"), folder("Functions", "total"), folder("Sequences", "users_id_seq")] },
       { name: "billing", folders: [folder("Tables", "refunds")] },
     ],
   },
-  { name: "postgres", schemas: [{ name: "public", folders: [] }] },
+  { name: "postgres", loaded: true, schemas: [{ name: "public", folders: [] }] },
 ];
 
 export function fake(rows = 5) {
@@ -57,7 +57,7 @@ export function fake(rows = 5) {
 
   const api = {
     Home: vi.fn(async () => ({
-      version: "0.1.0", repository: "https://example.com/rowlark", connections: [...connections],
+      problem: "", version: "0.1.0", repository: "https://example.com/rowlark", connections: [...connections],
       recent: recent.map((name) => ({ name, when: "Just now" })),
     })),
     Open: vi.fn(async (name: string) => {
@@ -69,12 +69,14 @@ export function fake(rows = 5) {
       connections = connections.filter((c) => c.name !== name);
       recent = recent.filter((n) => n !== name);
     }),
+    Database: vi.fn(async (_conn: string, name: string): Promise<Database> => ({ name, loaded: true, schemas: [] })),
     Disconnect: vi.fn(async (_name: string) => edits.clear()),
     Unsaved: vi.fn(async (_name: string) => edits.size),
     Form: vi.fn(async (name: string) => {
       const c = find(name);
       return { engine: c.engine, name, host: "127.0.0.1", port: "5432", user: "rowlark", password: "", database: "rowlark_test", tls: "", caCert: "", clientCert: "", clientKey: "" };
     }),
+    Password: vi.fn(async (_name: string) => "saved-secret"),
     FromURL: vi.fn(async (raw: string) => {
       if (!raw.startsWith("postgres://")) throw new Error("not a postgres URL");
       return { engine: "PostgreSQL", name: "", host: "db.example.com", port: "6543", user: "alice", password: "pw", database: "shop", tls: "Verify full", caCert: "", clientCert: "", clientKey: "" };
@@ -87,7 +89,7 @@ export function fake(rows = 5) {
       recent = recent.map((n) => (n === old ? name : n));
       return name;
     }),
-    Test: vi.fn(async (_f: unknown) => {}),
+    Test: vi.fn(async (_old: string, _f: unknown) => {}),
     Rows: vi.fn(async (_r: Ref, q: Query) => {
       let list = data;
       if (q.where === "bad") return { ...pageOf(list, q.offset, q.limit), problem: "unknown column" };

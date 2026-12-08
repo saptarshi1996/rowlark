@@ -40,6 +40,11 @@ export interface Connection {
 export interface Database {
     "name": string;
     "schemas": Schema[] | null;
+
+    /**
+     * false until it has been looked into
+     */
+    "loaded": boolean;
 }
 
 export interface Folder {
@@ -74,6 +79,11 @@ export interface Home {
     "repository": string;
     "connections": Connection[] | null;
     "recent": Recent[] | null;
+
+    /**
+     * why saved connections are missing
+     */
+    "problem": string;
 }
 
 export interface $Object {

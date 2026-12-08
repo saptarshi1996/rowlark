@@ -1,9 +1,9 @@
 // One open connection: top bar, sidebar, tabs and the current tab.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Note, ObjectView, type ViewProps } from "./ObjectView";
 import { Sidebar } from "./Sidebar";
 import { SqlView } from "./SqlView";
-import { closeTab, current, newQuery, openObject, patchTab, type Space, type Tab } from "./state";
+import { type Space, type Tab, closeTab, current, newQuery, openObject, patchTab, path, withDatabase } from "./state";
 import type { Api, System } from "./types";
 import { Badge, Icon, KindIcon } from "./ui";
 
@@ -18,15 +18,30 @@ interface Props {
   find: () => void;
   act: (action: Action) => void;
   toast: (text: string) => void;
+  failed: (e: unknown) => void;
   confirm: (why: string, sql: string, run: () => void) => void;
 }
 
-export function Workspace({ api, system, space, update, home, find, act, toast, confirm }: Props) {
+export function Workspace({ api, system, space, update, home, find, act, toast, failed, confirm }: Props) {
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState<Note & { tab: number }>({ text: "", tab: 0 });
   const connection = space.data.connection;
   const tab = current(space);
   // A message belongs to the tab it was said about.
+  // A database is read the first time it is opened, and again after a refresh.
+  const wanted = space.data.databases.find((d) => !d.loaded && space.open[path(d.name)])?.name;
+  useEffect(() => {
+    if (!wanted) return;
+    api.Database(connection.name, wanted).then(
+      (database) => update((s) => withDatabase(s, database)),
+      (e) => {
+        update((s) => ({ ...s, open: { ...s.open, [path(wanted)]: false } }));
+        failed(e);
+      },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+
   const say = (n: Note) => setNote({ ...n, tab: space.cur });
 
   const query = (sql: string) => update((s) => newQuery(s, sql));

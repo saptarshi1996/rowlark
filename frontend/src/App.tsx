@@ -32,6 +32,8 @@ export function App({ api, system }: { api: Api; system: System }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [connecting, setConnecting] = useState("");
+  const busy = useRef(false); // one connection is opened at a time
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const space = spaces[conn];
 
@@ -42,7 +44,10 @@ export function App({ api, system }: { api: Api; system: System }) {
   }, []);
   // Failures stay until they have been read: they never go in a toast.
   const failed = (e: unknown) => setError(message(e));
-  const refreshHome = useCallback(() => api.Home().then(setHome), [api]);
+  const refreshHome = useCallback(() => api.Home().then((h) => {
+    setHome(h);
+    if (h.problem) setError(h.problem);
+  }), [api]);
   const close = () => setDialog(null);
 
   useEffect(() => void refreshHome(), [refreshHome]);
@@ -50,9 +55,22 @@ export function App({ api, system }: { api: Api; system: System }) {
   const update = (name: string) => (change: (s: Space) => Space) =>
     setSpaces((all) => (all[name] ? { ...all, [name]: change(all[name]) } : all));
 
-  async function connect(name: string) {
+  // A server can take a while: say so, and do not start twice.
+  async function open(name: string) {
+    busy.current = true;
+    setConnecting(name);
     try {
-      const data = await api.Open(name);
+      return await api.Open(name);
+    } finally {
+      busy.current = false;
+      setConnecting("");
+    }
+  }
+
+  async function connect(name: string) {
+    if (busy.current) return;
+    try {
+      const data = await open(name);
       setSpaces((all) => ({ ...all, [name]: all[name] ? reload(all[name], data) : newSpace(data) }));
       setConn(name);
       setError("");
@@ -84,7 +102,15 @@ export function App({ api, system }: { api: Api; system: System }) {
     close();
     await refreshHome();
     if (old && spaces[old]) {
-      const data = await api.Open(name);
+      let data;
+      try {
+        data = await open(name);
+      } catch (e) {
+        // The open tabs belong to settings that no longer connect.
+        forget(old);
+        showHome();
+        throw e;
+      }
       setSpaces(({ [old]: was, ...rest }) => ({ ...rest, [name]: reload(was, data) }));
       if (conn === old) setConn(name);
     }
@@ -93,8 +119,8 @@ export function App({ api, system }: { api: Api; system: System }) {
   }
 
   async function remove(name: string) {
-    await api.Delete(name);
     close();
+    await api.Delete(name);
     forget(name);
     setConn("");
     await refreshHome();
@@ -108,7 +134,7 @@ export function App({ api, system }: { api: Api; system: System }) {
       forget(name);
       showHome();
     } else {
-      const data = await api.Open(name);
+      const data = await open(name);
       update(name)((s) => reload(s, data));
     }
     notify(asks[action].done);
@@ -160,7 +186,7 @@ export function App({ api, system }: { api: Api; system: System }) {
     <div className="app">
       {space ? (
         <Workspace key={conn} api={api} system={system} space={space} update={update(conn)} home={showHome}
-          find={() => setDialog({ kind: "search" })} act={(a) => void act(a)} toast={notify}
+          find={() => setDialog({ kind: "search" })} act={(a) => void act(a)} toast={notify} failed={failed}
           confirm={(why, sql, run) => setDialog({ kind: "sql", why, sql, run })} />
       ) : (
         <Home home={home} connect={(n) => void connect(n)} add={newConnection} edit={editConnection}
@@ -194,7 +220,7 @@ export function App({ api, system }: { api: Api; system: System }) {
         }} />
       )}
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {(connecting || toast) && <div className="toast" role="status">{connecting ? `Connecting to ${connecting}…` : toast}</div>}
       {error && (
         <div className="error" role="alert">
           <span>{error}</span>

@@ -85,6 +85,12 @@ export function newSpace(data: Workspace): Space {
   return openObject(s, db.name, schema.name, folder.kind, folder.objects[0].name);
 }
 
+/** Takes in one database that has now been read. */
+export function withDatabase(s: Space, database: Database): Space {
+  const databases = s.data.databases.map((d) => (d.name === database.name ? database : d));
+  return { ...s, data: { ...s.data, databases } };
+}
+
 /** Takes in a reloaded tree. Tabs of databases that are gone are closed. */
 export function reload(s: Space, data: Workspace): Space {
   const names = data.databases.map((d) => d.name);

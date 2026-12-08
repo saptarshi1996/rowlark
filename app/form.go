@@ -72,14 +72,17 @@ func (f Form) address() string {
 	return address
 }
 
-// Form is a saved connection's settings, ready to edit. The password is not
-// kept, so it comes back empty.
+// Form is a saved connection's settings, ready to edit. The password stays in
+// the keychain, so it comes back empty.
 func (s *Service) Form(name string) (Form, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.find(name)
 	if err != nil {
 		return Form{}, err
+	}
+	if !s.sample() {
+		return s.settings[name].form(), nil
 	}
 	f := Form{Engine: c.Engine, Name: c.Name, Database: c.Databases[0].Name, TLS: c.TLS}
 	address := c.Address
@@ -108,7 +111,7 @@ func (s *Service) FromURL(raw string) (Form, error) {
 }
 
 // Save adds a connection (old is "") or changes the one called old, and returns
-// its name. Nothing is written to disk yet, and the password is not kept.
+// its name.
 func (s *Service) Save(old string, f Form) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,6 +127,12 @@ func (s *Service) Save(old string, f Form) (string, error) {
 	}
 	if _, err := f.config(); err != nil {
 		return "", err
+	}
+	if !s.sample() {
+		if err := s.keep(old, name, f); err != nil {
+			return "", err
+		}
+		return name, nil
 	}
 	database := strings.TrimSpace(f.Database)
 
@@ -156,30 +165,30 @@ func (s *Service) Save(old string, f Form) (string, error) {
 	return name, nil
 }
 
-// dial connects once and disconnects. It is a variable so tests can replace it.
-var dial = func(ctx context.Context, engine string, c db.Config, password string) error {
-	var d db.Driver
-	var err error
-	if engine == "PostgreSQL" {
-		d, err = db.ConnectPostgres(ctx, c, password)
-	} else {
-		d, err = db.ConnectMySQL(ctx, c, password)
+// Test tries the connection. old is the saved connection being edited, or "":
+// its password is used when none is typed and the host is the same. ctx ends if
+// the window stops waiting.
+func (s *Service) Test(ctx context.Context, old string, f Form) error {
+	c, err := f.config()
+	if err != nil {
+		return err
 	}
+	secret := f.Password
+	s.mu.Lock()
+	saved, ok := s.settings[old]
+	s.mu.Unlock()
+	if secret == "" && ok && saved.Host == c.Host {
+		if secret, err = password(saved.ID); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	d, err := connect(ctx, f.Engine, c, secret)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
 	_, err = d.Ping(ctx)
 	return err
-}
-
-// Test tries the connection. ctx ends if the window stops waiting.
-func (s *Service) Test(ctx context.Context, f Form) error {
-	c, err := f.config()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
-	return dial(ctx, f.Engine, c, f.Password)
 }

@@ -199,7 +199,7 @@ describe("connection dialog", () => {
 
     click(button("Test", dialog()));
     expect(await screen.findByText("● Connected")).toBeTruthy();
-    expect(api.Test).toHaveBeenCalledWith(expect.objectContaining({ host: "db.example.com", port: "7000", tls: "Require", password: "p" }));
+    expect(api.Test).toHaveBeenCalledWith("", expect.objectContaining({ host: "db.example.com", port: "7000", tls: "Require", password: "p" }));
     api.Test.mockRejectedValueOnce(new Error("connection refused"));
     click(button("Test", dialog()));
     expect(await screen.findByText("connection refused")).toBeTruthy();

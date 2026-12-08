@@ -88,6 +88,10 @@ type Driver interface {
 	// Cancel stops the running query on the server. Does nothing when idle.
 	Cancel(ctx context.Context) error
 	TransactionState(ctx context.Context) (TxState, error)
+	// Databases lists the databases this user can look into.
+	Databases(ctx context.Context) ([]string, error)
+	// Browse lists what a database holds, by schema; "" is the one connected to.
+	Browse(ctx context.Context, database string) ([]Schema, error)
 	Close() error
 }
 

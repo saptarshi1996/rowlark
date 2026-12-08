@@ -1,7 +1,7 @@
 // New and edit connection.
 import { useState } from "react";
 import type { Api, Form } from "./types";
-import { Badge, Dialog } from "./ui";
+import { Badge, Dialog, Icon } from "./ui";
 
 const engines = ["PostgreSQL", "MySQL", "MariaDB"];
 const tlsNames = ["Off", "Prefer", "Require", "Verify CA", "Verify full"];
@@ -29,6 +29,11 @@ export function ConnectionDialog({ api, old, initial, cancel, saved }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [result, setResult] = useState<{ text: string; tone: "" | "ok" | "bad" }>({ text: "", tone: "" });
 
+  const [shown, setShown] = useState(false); // is the password readable?
+  // The saved password, while it is on screen. It is kept apart from the form,
+  // so that looking at it is not the same as typing it in.
+  const [stored, setStored] = useState("");
+
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const failed = (e: unknown) => setResult({ text: message(e), tone: "bad" });
   const status = result.text && <div role="status" className={`result ${result.tone}`}>{result.text}</div>;
@@ -43,9 +48,19 @@ export function ConnectionDialog({ api, old, initial, cancel, saved }: Props) {
     }, failed);
   }
 
+  function reveal() {
+    setShown(!shown);
+    setStored("");
+    if (shown || !old || form.password) return;
+    api.Password(old).then((p) => {
+      setStored(p);
+      if (!p) setResult({ text: "No password is saved for this connection.", tone: "" });
+    }, failed);
+  }
+
   function test() {
     setResult({ text: "Testing…", tone: "" });
-    api.Test(form).then(() => setResult({ text: "● Connected", tone: "ok" }), failed);
+    api.Test(old, form).then(() => setResult({ text: "● Connected", tone: "ok" }), failed);
   }
 
   const save = (connect: boolean) => api.Save(old, form).then((name) => saved(name, connect), failed);
@@ -85,7 +100,7 @@ export function ConnectionDialog({ api, old, initial, cancel, saved }: Props) {
   return (
     <Dialog
       title={old ? "Edit connection" : `New ${form.engine} connection`}
-      note={old ? "Sample build: changes last until you quit" : "Sample build: connections and passwords are not saved yet"}
+      note="The password is kept in your Keychain"
       foot={
         <>
           {!old && <button className="btn quiet" onClick={() => setStep(1)}>Back</button>}
@@ -105,7 +120,19 @@ export function ConnectionDialog({ api, old, initial, cancel, saved }: Props) {
         </div>
       ))}
       {row("User", field("User", "user"))}
-      {row("Password", field("Password", "password", { type: "password", placeholder: old ? "Unchanged" : "" }))}
+      {row("Password", (
+        <div className="secret">
+          {field("Password", "password", {
+            type: shown ? "text" : "password",
+            placeholder: old ? "Unchanged" : "",
+            value: form.password || stored,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => { setStored(""); set({ password: e.target.value }); },
+          })}
+          <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={reveal}>
+            <Icon name={shown ? "eyeOff" : "eye"} />
+          </button>
+        </div>
+      ))}
       {row("Database", field("Database", "database"))}
       {row("TLS", (
         <span className="pick">

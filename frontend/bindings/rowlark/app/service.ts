@@ -31,8 +31,15 @@ export function Commit(r: $models.Ref): $CancellablePromise<number> {
 }
 
 /**
- * Delete removes a connection from the list and forgets its staged edits. The
- * database is not touched.
+ * Database reads what is in one database of an open connection.
+ */
+export function Database(conn: string, name: string): $CancellablePromise<$models.Database> {
+    return $Call.ByID(1458201037, conn, name);
+}
+
+/**
+ * Delete removes a connection, its password and its staged edits. The database
+ * is not touched.
  */
 export function Delete(name: string): $CancellablePromise<void> {
     return $Call.ByID(3757070043, name);
@@ -43,7 +50,7 @@ export function Discard(r: $models.Ref): $CancellablePromise<void> {
 }
 
 /**
- * Disconnect throws away the staged edits and results of a connection.
+ * Disconnect closes a connection and throws away its staged edits and results.
  */
 export function Disconnect(name: string): $CancellablePromise<void> {
     return $Call.ByID(872145146, name);
@@ -57,8 +64,8 @@ export function Edit(r: $models.Ref, id: number, col: number, text: string, $nul
 }
 
 /**
- * Form is a saved connection's settings, ready to edit. The password is not
- * kept, so it comes back empty.
+ * Form is a saved connection's settings, ready to edit. The password stays in
+ * the keychain, so it comes back empty.
  */
 export function Form(name: string): $CancellablePromise<$models.Form> {
     return $Call.ByID(3345568550, name);
@@ -93,7 +100,8 @@ export function InsertSQL(r: $models.Ref, id: number): $CancellablePromise<strin
 }
 
 /**
- * Open reads a connection's tree and moves it to the front of the recent list.
+ * Open connects and reads a connection's tree. ctx ends if the window stops
+ * waiting.
  */
 export function Open(name: string): $CancellablePromise<$models.Workspace> {
     return $Call.ByID(3127286120, name);
@@ -104,6 +112,14 @@ export function Open(name: string): $CancellablePromise<$models.Workspace> {
  */
 export function Parts(kind: string): $CancellablePromise<string[] | null> {
     return $Call.ByID(2388054610, kind);
+}
+
+/**
+ * Password is the saved password of a connection, for the dialog to show when
+ * the user asks to see it. It is read from the keychain only then.
+ */
+export function Password(name: string): $CancellablePromise<string> {
+    return $Call.ByID(2304417321, name);
 }
 
 /**
@@ -136,7 +152,7 @@ export function Run(conn: string, db: string, tab: number, sql: string): $Cancel
 
 /**
  * Save adds a connection (old is "") or changes the one called old, and returns
- * its name. Nothing is written to disk yet, and the password is not kept.
+ * its name.
  */
 export function Save(old: string, f: $models.Form): $CancellablePromise<string> {
     return $Call.ByID(691781885, old, f);
@@ -161,10 +177,12 @@ export function Structure(r: $models.Ref, part: string): $CancellablePromise<$mo
 }
 
 /**
- * Test tries the connection. ctx ends if the window stops waiting.
+ * Test tries the connection. old is the saved connection being edited, or "":
+ * its password is used when none is typed and the host is the same. ctx ends if
+ * the window stops waiting.
  */
-export function Test(f: $models.Form): $CancellablePromise<void> {
-    return $Call.ByID(323470852, f);
+export function Test(old: string, f: $models.Form): $CancellablePromise<void> {
+    return $Call.ByID(323470852, old, f);
 }
 
 /**

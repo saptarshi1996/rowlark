@@ -23,6 +23,7 @@ export function Sidebar({ space, toggle, open }: {
 
   for (const d of space.data.databases) {
     if (!folder(path(d.name), d.name, 0, d.name, undefined, true)) continue;
+    if (!d.loaded) lines.push(<div key={path(d.name, "loading")} className="item loading">Loading…</div>);
     for (const s of d.schemas) {
       // Engines without schemas have no schema level.
       let depth = 1;

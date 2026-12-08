@@ -180,8 +180,20 @@ func page(t *model.Table, ids []int, offset, limit, unsaved int) Page {
 	return p
 }
 
+// A real table must never be shown made-up rows. These say what is missing.
+var errNotYet = errors.New("reading rows from a server is not connected yet")
+
+func notYet() Page {
+	p := noRows()
+	p.Problem = "Reading rows from a server is not connected yet."
+	return p
+}
+
 // Rows is a block of a table, filtered and sorted.
 func (s *Service) Rows(r Ref, q Query) Page {
+	if !s.sample() {
+		return notYet()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.table(r)
@@ -194,6 +206,9 @@ func (s *Service) Rows(r Ref, q Query) Page {
 }
 
 func (s *Service) cell(r Ref, id, col int) (*held, *model.Row, error) {
+	if !s.sample() {
+		return nil, nil, errNotYet
+	}
 	t := s.table(r)
 	if id < 0 || id >= len(t.Rows) || col < 0 || col >= len(t.Columns) {
 		return nil, nil, errors.New("there is no such cell")
@@ -235,6 +250,9 @@ func (s *Service) Edit(r Ref, id, col int, text string, null bool) error {
 }
 
 func (s *Service) Discard(r Ref) {
+	if !s.sample() {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.table(r).Discard()
@@ -243,6 +261,9 @@ func (s *Service) Discard(r Ref) {
 // Commit accepts the staged edits and says how many there were. Nothing is sent
 // to a database yet.
 func (s *Service) Commit(r Ref) int {
+	if !s.sample() {
+		return 0
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.table(r)
@@ -274,7 +295,7 @@ func (s *Service) InsertSQL(r Ref, id int) (string, error) {
 func (s *Service) SelectSQL(r Ref) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return "SELECT * FROM " + model.Qualified(r.Schema, r.Name, s.dialect(r.Conn)) + " LIMIT 100;"
+	return "SELECT * FROM " + model.Qualified(s.namespace(r), r.Name, s.dialect(r.Conn)) + " LIMIT 100;"
 }
 
 // IndexSQL is the start of a CREATE INDEX, for the user to finish and run.
@@ -283,7 +304,16 @@ func (s *Service) IndexSQL(r Ref) string {
 	defer s.mu.Unlock()
 	d := s.dialect(r.Conn)
 	return "CREATE INDEX " + model.Qualified("", r.Name+"_column_idx", d) +
-		" ON " + model.Qualified(r.Schema, r.Name, d) + " (column_name);"
+		" ON " + model.Qualified(s.namespace(r), r.Name, d) + " (column_name);"
+}
+
+// namespace is what to write before a table's name. On MySQL it is the
+// database, since the connection may be using another one.
+func (s *Service) namespace(r Ref) string {
+	if r.Schema == "" && !s.sample() {
+		return r.DB
+	}
+	return r.Schema
 }
 
 // Parts are the sections of an object's Structure screen.
@@ -291,6 +321,9 @@ func (s *Service) Parts(kind string) []string { return model.Parts(model.Kind(ki
 
 // Structure is one of those sections.
 func (s *Service) Structure(r Ref, part string) Page {
+	if !s.sample() {
+		return notYet()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := model.SampleStructure(s.table(r).Table, part)
@@ -305,6 +338,9 @@ type Source struct {
 }
 
 func (s *Service) Source(r Ref) Source {
+	if !s.sample() {
+		return Source{Properties: notYet()}
+	}
 	if text := model.SampleSource(model.Kind(r.Kind), r.Schema, r.Name); text != "" {
 		return Source{Text: text, Properties: Page{Columns: []Column{}, Rows: []Row{}}}
 	}
@@ -335,6 +371,9 @@ func (s *Service) Run(conn, db string, tab int, sql string) Result {
 	defer s.mu.Unlock()
 	s.runs++
 	delete(s.results, resultKey(conn, tab))
+	if !s.sample() {
+		return Result{ID: s.runs, Status: "Not run: running SQL on a server is not connected yet.", Page: noRows()}
+	}
 	name, limit, ok := model.ParseSample(sql)
 	if !ok {
 		return Result{ID: s.runs, Status: "Not run: there is no database yet. Sample data answers: SELECT * FROM table [LIMIT n]", Page: noRows()}
