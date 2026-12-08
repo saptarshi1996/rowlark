@@ -505,7 +505,7 @@ describe("table data", () => {
     type(where, "none");
     fireEvent.submit(where.closest("form")!);
     expect(await screen.findByText("0 of 5 rows")).toBeTruthy();
-    expect(screen.getByText("No rows.")).toBeTruthy();
+    expect(screen.getByText("No rows")).toBeTruthy();
     type(where, "bad");
     click(button("Apply"));
     expect(await screen.findByText("unknown column")).toBeTruthy();

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { type Note, ObjectView, type ViewProps } from "./ObjectView";
 import { Sidebar } from "./Sidebar";
 import { SqlView } from "./SqlView";
-import { type Space, type Tab, closeTab, current, newQuery, openObject, patchTab, path, withDatabase } from "./state";
+import { type Space, type Tab, closeTab, current, newQuery, openObject, patchTab, path, refOf, withDatabase } from "./state";
 import type { Api, System } from "./types";
 import { Badge, Icon, KindIcon } from "./ui";
 
@@ -53,7 +53,8 @@ export function Workspace({ api, system, space, update, home, find, act, toast, 
       setNote({ text: `Commit or discard the unsaved changes in ${t.name} before closing it.`, bad: true, tab: t.id });
       return;
     }
-    if (t.view === "sql") void api.CloseResult(connection.name, t.id);
+    if (!t.name) void api.CloseResult(connection.name, t.id);
+    else void api.CloseTable(refOf(connection.name, t));
     update((s) => closeTab(s, t.id));
   }
 

@@ -106,9 +106,14 @@ export interface Page {
     "unsaved": number;
 
     /**
-     * why the filter was not applied
+     * why the filter was not applied, or nothing was read
      */
     "problem": string;
+
+    /**
+     * Whether cells can be changed. Server tables cannot be, yet.
+     */
+    "editable": boolean;
 }
 
 /**

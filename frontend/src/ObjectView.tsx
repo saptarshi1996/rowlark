@@ -2,10 +2,11 @@
 // the grid; everything else is changed by writing SQL.
 import { type ReactNode, useEffect, useState } from "react";
 import { message } from "./ConnectionDialog";
-import { Grid, useRows } from "./Grid";
+import { Grid } from "./Grid";
+import { useRows } from "./rows";
 import { hasRows, refOf, type Tab, type View } from "./state";
 import type { Api, Page, Row, Source, System } from "./types";
-import { Icon, plural, Segment } from "./ui";
+import { Icon, Nothing, plural, Segment } from "./ui";
 
 export interface Note {
   text: string;
@@ -61,11 +62,13 @@ function Data(props: ViewProps) {
   const { api, system, conn, tab, patch, note, say, toast } = props;
   const ref = refOf(conn, tab);
   const [version, setVersion] = useState(0);
-  const { page, rowAt, need } = useRows(api, ref, { where: tab.where, sort: tab.sort, desc: tab.desc }, version);
+  const { page, rowAt, need, count, total, seen, counting, loading, error } = useRows(api, ref, { where: tab.where, sort: tab.sort, desc: tab.desc }, version);
   const [menu, setMenu] = useState<{ row: Row; col: number; x: number; y: number; edit: () => void } | null>(null);
   const reload = () => setVersion((v) => v + 1);
   const failed = (e: unknown) => say({ text: message(e), bad: true });
-  const editable = tab.kind === "Tables";
+  const editable = !!page?.editable;
+  // A server sends no total with its rows.
+  const server = !!page && page.total < 0;
 
   // The tab shows a dot while it has unsaved changes.
   useEffect(() => {
@@ -88,7 +91,7 @@ function Data(props: ViewProps) {
       e.preventDefault();
       // Leaving the open cell editor saves it first.
       (document.activeElement as HTMLElement | null)?.blur();
-      commit();
+      if (editable) commit();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -108,13 +111,41 @@ function Data(props: ViewProps) {
     else patch({ sort: -1, desc: false });
   }
 
-  const count = page?.matched ?? 0;
+  let rows = "";
+  if (server) {
+    if (total !== null) rows = plural(total, "row");
+    else if (seen) rows = `${seen}+ rows${counting ? " · counting…" : ""}`;
+  } else if (page && !server && page.columns.length) {
+    rows = count ? `1–${count} of ${page.total} rows` : `0 of ${page.total} rows`;
+  }
   const missing = unreadable(page);
+  // Hiding the bar also clears the filter, so rows are never hidden unseen.
+  const filter = (filtering: boolean) => { say({ text: "" }); patch({ filtering, where: "" }); };
+  const empty = tab.where ? (
+    <Nothing title="No rows">
+      <p>No rows match the filter.</p>
+      <button className="btn" onClick={() => filter(false)}>Clear filter</button>
+    </Nothing>
+  ) : (
+    <Nothing title="No rows"><p>{tab.kind === "Tables" ? "This table is empty." : "This view returns no rows."}</p></Nothing>
+  );
   return (
     <>
-      {tab.filtering && <Filter where={tab.where} apply={(where) => { say({ text: "" }); patch({ where }); }} />}
-      {missing ? <div className="empty fill">{missing}</div> : page ? (
+      {tab.filtering && (
+        // Applying the same filter again reads again.
+        <Filter where={tab.where} apply={(where) => { say({ text: "" }); if (where === tab.where) reload(); else patch({ where }); }} />
+      )}
+      {missing ? (
+        <Nothing title="Couldn’t read the rows">
+          <p>{missing}</p>
+          <span>
+            <button className="btn" onClick={reload}>Try again</button>
+            {tab.sort >= 0 && <button className="btn" onClick={() => patch({ sort: -1, desc: false })}>Remove sort</button>}
+          </span>
+        </Nothing>
+      ) : page ? (
         <Grid numbered columns={page.columns} count={count} rowAt={rowAt} need={need}
+          reset={JSON.stringify([tab.where, tab.sort, tab.desc])} empty={empty}
           sort={{ col: tab.sort, desc: tab.desc }} onSort={sort}
           edit={editable ? { value: (row, col) => api.Value(ref, row.id, col), save: (row, col, text) => edit(row, col, text, false) } : undefined}
           onCopy={copyCell}
@@ -129,7 +160,7 @@ function Data(props: ViewProps) {
           { label: "Copy row as INSERT", run: () => void api.InsertSQL(ref, menu.row.id).then(copy, failed) },
         ]} />
       )}
-      <Foot tab={tab} patch={patch} note={note} left={<QueryButton {...props} />}>
+      <Foot tab={tab} patch={patch} note={error ? { text: error, bad: true } : note} left={<QueryButton {...props} />}>
         {!!page?.unsaved && (
           <>
             <span className="pend">{page.unsaved} unsaved</span>
@@ -137,9 +168,9 @@ function Data(props: ViewProps) {
             <button className="btn primary" onClick={commit}>Commit<kbd>⌘S</kbd></button>
           </>
         )}
-        {page && !missing && <span>{count ? `1–${count} of ${page.total} rows` : `0 of ${page.total} rows`}</span>}
-        {/* Hiding the bar also clears the filter, so rows are never hidden unseen. */}
-        <button className="btn" aria-pressed={tab.filtering} onClick={() => { say({ text: "" }); patch({ filtering: !tab.filtering, where: "" }); }}>
+        {loading && <span>Loading…</span>}
+        {rows && <span>{rows}</span>}
+        <button className="btn" aria-pressed={tab.filtering} onClick={() => filter(!tab.filtering)}>
           <Icon name="filter" />Filter
         </button>
       </Foot>
@@ -179,7 +210,7 @@ const unreadable = (page: Page | null) => (page && !page.columns.length ? page.p
 
 /** A read-only table of text. */
 function Plain({ page, system }: { page: Page; system: System }) {
-  if (unreadable(page)) return <div className="empty fill">{page.problem}</div>;
+  if (unreadable(page)) return <Nothing title="Nothing to show"><p>{page.problem}</p></Nothing>;
   return (
     <Grid columns={page.columns} count={page.rows.length} rowAt={(i) => page.rows[i]}
       onCopy={(row, col) => void system.copy(row.cells[col].text)} />

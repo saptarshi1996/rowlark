@@ -46,6 +46,17 @@ export function Segment({ names, current, pick }: { names: string[]; current: st
   );
 }
 
+/** Fills the space where rows would be, saying why there are none. */
+export function Nothing({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="nothing">
+      <Icon name="table" />
+      <strong>{title}</strong>
+      {children}
+    </div>
+  );
+}
+
 /** A dialog over a dimmed window. */
 export function Dialog({ title, note, small, children, foot }: {
   title: string; note?: string; small?: boolean; children: ReactNode; foot: ReactNode;

@@ -37,6 +37,10 @@ type Postgres struct {
 	notices  []Notice
 
 	types *pgtype.Map
+
+	readersMu sync.Mutex
+	readers   map[readerKey]*reader // for reading rows; see rows.go
+	closing   closing
 }
 
 // postgresConfig translates Config into pgx's settings.
@@ -68,7 +72,8 @@ func ConnectPostgres(ctx context.Context, c Config, password string) (*Postgres,
 	if err != nil {
 		return nil, err
 	}
-	p := &Postgres{config: cfg, types: pgtype.NewMap()}
+	p := &Postgres{config: cfg, types: pgtype.NewMap(), readers: map[readerKey]*reader{}}
+	p.closing.start()
 	main := cfg.Copy()
 	main.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
 		p.noticeMu.Lock()
@@ -83,6 +88,16 @@ func ConnectPostgres(ctx context.Context, c Config, password string) (*Postgres,
 
 func (p *Postgres) Close() error {
 	ctx := context.Background()
+	p.closing.cancel() // stops reads still running
+	p.readersMu.Lock()
+	defer p.readersMu.Unlock()
+	for _, r := range p.readers {
+		r.mu.Lock()
+		if r.conn != nil {
+			_ = r.conn.Close(ctx)
+		}
+		r.mu.Unlock()
+	}
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 	if p.meta != nil {

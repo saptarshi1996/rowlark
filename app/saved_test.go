@@ -21,6 +21,7 @@ type server struct {
 	asked    []string
 	closed   bool
 	fail     map[string]error
+	queries  []db.TableQuery
 }
 
 func (s *server) Ping(context.Context) (string, error) {
@@ -357,7 +358,7 @@ func TestRealTablesNeverShowSampleRows(t *testing.T) {
 	fakeServers(t, nil)
 	save(t, s, "", shop)
 	r := Ref{Conn: "shop", DB: "shop", Schema: "public", Name: "users", Kind: "Tables"}
-	for name, p := range map[string]Page{"rows": s.Rows(r, unsorted), "structure": s.Structure(r, "Columns"), "source": s.Source(r).Properties} {
+	for name, p := range map[string]Page{"rows": s.Rows(context.Background(), r, unsorted), "structure": s.Structure(r, "Columns"), "source": s.Source(r).Properties} {
 		noNil(t, name, reflect.ValueOf(p))
 		if len(p.Rows) != 0 || len(p.Columns) != 0 || p.Problem == "" {
 			t.Error(name, p)

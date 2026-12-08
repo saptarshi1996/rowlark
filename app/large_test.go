@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -10,7 +11,7 @@ var archive = Ref{Conn: "local-postgres", DB: "rowlark_test", Schema: "public",
 
 func TestMillionRows(t *testing.T) {
 	s := New()
-	p := s.Rows(archive, Query{Sort: -1, Offset: 1_199_900, Limit: 200})
+	p := s.Rows(context.Background(), archive, Query{Sort: -1, Offset: 1_199_900, Limit: 200})
 	if last := p.Rows[len(p.Rows)-1].Cells[0].Text; strings.HasPrefix(last, "-") {
 		t.Fatal("a negative id", last)
 	}
@@ -20,15 +21,15 @@ func TestMillionRows(t *testing.T) {
 
 	// The order is worked out once, however many blocks are read from it.
 	byEmail := Query{Sort: 1, Limit: 200}
-	s.Rows(archive, byEmail)
+	s.Rows(context.Background(), archive, byEmail)
 	first := s.data[key(archive)].view
 	byEmail.Offset = 600_000
-	s.Rows(archive, byEmail)
+	s.Rows(context.Background(), archive, byEmail)
 	if s.data[key(archive)].view != first {
 		t.Fatal("sorted again for the next block")
 	}
 	byEmail.Desc = true
-	s.Rows(archive, byEmail)
+	s.Rows(context.Background(), archive, byEmail)
 	if s.data[key(archive)].view == first {
 		t.Fatal("kept the order of another query")
 	}
@@ -37,23 +38,23 @@ func TestMillionRows(t *testing.T) {
 func TestRowsStayPutUntilCommitted(t *testing.T) {
 	s := New()
 	byPlan := Query{Sort: 3, Limit: 200}
-	before := s.Rows(users, byPlan).Rows[0]
+	before := s.Rows(context.Background(), users, byPlan).Rows[0]
 	if err := s.Edit(users, before.ID, 3, "zzz", false); err != nil {
 		t.Fatal(err)
 	}
-	p := s.Rows(users, byPlan)
+	p := s.Rows(context.Background(), users, byPlan)
 	if p.Rows[0].ID != before.ID || p.Rows[0].Cells[3].Text != "zzz" || p.Unsaved != 1 {
 		t.Fatal("the row jumped away while being edited", p.Rows[0])
 	}
 	s.Commit(users)
-	if p = s.Rows(users, byPlan); p.Rows[199].ID != before.ID || p.Unsaved != 0 {
+	if p = s.Rows(context.Background(), users, byPlan); p.Rows[199].ID != before.ID || p.Unsaved != 0 {
 		t.Fatal("not sorted again after commit", p.Rows[199])
 	}
 	if err := s.Edit(users, before.ID, 3, "aaa", false); err != nil {
 		t.Fatal(err)
 	}
 	s.Discard(users)
-	if p = s.Rows(users, byPlan); p.Unsaved != 0 || p.Rows[199].Cells[3].Text != "zzz" {
+	if p = s.Rows(context.Background(), users, byPlan); p.Unsaved != 0 || p.Rows[199].Cells[3].Text != "zzz" {
 		t.Fatal("discard", p.Unsaved)
 	}
 }

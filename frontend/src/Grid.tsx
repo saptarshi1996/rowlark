@@ -1,8 +1,9 @@
 // Our own data grid. Only the rows in view are in the page, and rows are asked
 // for in blocks, so memory does not grow with the size of a table.
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mapping } from "./scroll";
-import type { Api, Column, Page, Query, Ref, Row } from "./types";
+import { Nothing } from "./ui";
+import type { Column, Row } from "./types";
 
 export const ROW = 32;
 const HEAD = 36; // the header row, which stays in view
@@ -11,58 +12,9 @@ const PAD = 32;
 const MIN_WIDTH = 64;
 const MAX_WIDTH = 360;
 const SPARE = 10; // rows drawn above and below the view
-export const BLOCK = 200;
-const KEPT = 5; // blocks held in memory
 
-export const widthOf = (c: Column) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.ceil(c.chars * CHAR) + PAD));
-
-/** The rows of a table that are near the view, fetched as they are needed. */
-export function useRows(api: Api, ref: Ref, query: Omit<Query, "offset" | "limit">, version: number) {
-  return useBlocks((offset, limit) => api.Rows(ref, { ...query, offset, limit }), JSON.stringify([ref, query, version]));
-}
-
-/** Reads blocks of rows as the view reaches them. A new key starts again. */
-export function useBlocks(read: (offset: number, limit: number) => Promise<Page>, key: string) {
-  const [state, setState] = useState<{ gen: number; page: Page | null; blocks: Map<number, Row[]> }>({ gen: 0, page: null, blocks: new Map() });
-  const gen = useRef(0);
-  const asked = useRef(new Set<number>());
-  const range = useRef<[number, number]>([0, 0]);
-
-  const fetchBlock = useCallback((block: number) => {
-    if (asked.current.has(block)) return;
-    asked.current.add(block);
-    const mine = gen.current;
-    void read(block * BLOCK, BLOCK).then((page) => {
-      if (mine !== gen.current) return; // the table, filter or sort has changed since
-      setState((s) => {
-        // Old rows stay on screen until the new ones arrive.
-        const blocks = new Map(s.gen === mine ? s.blocks : []);
-        blocks.set(block, page.rows);
-        while (blocks.size > KEPT) {
-          const far = [...blocks.keys()].sort((a, b) => Math.abs(b - block) - Math.abs(a - block))[0];
-          blocks.delete(far);
-          asked.current.delete(far);
-        }
-        return { gen: mine, page, blocks };
-      });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-
-  const need = useCallback((first: number, last: number) => {
-    range.current = [first, last];
-    for (let b = Math.floor(first / BLOCK); b <= Math.floor(Math.max(first, last - 1) / BLOCK); b++) fetchBlock(b);
-  }, [fetchBlock]);
-
-  useEffect(() => {
-    gen.current++;
-    asked.current = new Set();
-    need(...range.current);
-  }, [need]);
-
-  const rowAt = (i: number) => state.blocks.get(Math.floor(i / BLOCK))?.[i % BLOCK];
-  return { page: state.page, rowAt, need };
-}
+/** The width that shows this many characters. */
+export const widthOf = (chars: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.ceil(chars * CHAR) + PAD));
 
 export interface Edit {
   /** The whole value of a cell, which the grid may only hold the start of. */
@@ -81,20 +33,22 @@ interface Props {
   edit?: Edit;
   onCopy?: (row: Row, col: number) => void;
   onMenu?: (row: Row, col: number, x: number, y: number, startEdit: () => void) => void;
+  reset?: string | number; // changes when other rows take these positions
+  empty?: ReactNode; // shown when there are no rows
 }
 
-export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit, onCopy, onMenu }: Props) {
+export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit, onCopy, onMenu, reset, empty = <Nothing title="No rows" /> }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ top: 0, offset: 0 }); // the scrollbar, and where that is in the rows
   const now = useRef(at); // the same, for events that arrive before the next draw
-  const [size, setSize] = useState({ width: 0, height: 640 });
+  const [height, setHeight] = useState(640);
   const [sel, setSel] = useState<{ row: number; col: number } | null>(null);
   const [editing, setEditing] = useState(false);
   const [resized, setResized] = useState<number[] | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight || 640 });
+    const measure = () => setHeight(el.clientHeight || 640);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(measure);
@@ -102,18 +56,12 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
     return () => watch.disconnect();
   }, []);
 
-  // A different filter or sort puts other rows at these positions.
-  useEffect(() => {
-    setSel(null);
-    setEditing(false);
-  }, [sort?.col, sort?.desc, count]);
-
-  const view = size.height - HEAD;
+  const view = height - HEAD;
   const map = mapping(count * ROW, view);
   const place = (top: number, offset: number) => setAt((now.current = { top, offset }));
 
   const first = Math.max(0, Math.min(count, Math.floor(at.offset / ROW) - SPARE));
-  const last = Math.min(count, first + Math.ceil(size.height / ROW) + 2 * SPARE);
+  const last = Math.min(count, first + Math.ceil(height / ROW) + 2 * SPARE);
   const drawn = (last - first) * ROW;
   // The space standing in for the rows that are not drawn.
   const above = map.scaled ? Math.max(0, Math.min(map.tall - drawn, at.top - (at.offset - first * ROW))) : first * ROW;
@@ -126,6 +74,16 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
     place(top, map.offset(top));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, view]);
+
+  // A different filter or sort puts other rows at these positions, so what was
+  // selected is gone and reading starts at the top. A count that only grows or
+  // gets known changes neither.
+  useEffect(() => {
+    setSel(null);
+    setEditing(false);
+    box.current!.scrollTop = 0;
+    place(0, 0);
+  }, [reset]);
 
   function scrolled() {
     const top = box.current!.scrollTop;
@@ -157,11 +115,23 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
   });
 
   const gutter = numbered ? Math.max(56, String(count).length * 8 + 24) : 0;
-  const natural = columns.map(widthOf);
-  const total = natural.reduce((a, b) => a + b, 0);
-  // Spare width is shared out until the user sizes a column themselves.
-  const grow = total ? Math.max(1, (size.width - gutter) / total) : 1;
-  const widths = resized?.length === columns.length ? resized : natural.map((w) => Math.floor(w * grow));
+  // As wide as the content. The rows may not have all been measured, so a
+  // column widens when a longer value is drawn, and does not narrow again,
+  // which would make it jump while scrolling.
+  const names = JSON.stringify(columns.map((c) => c.name));
+  const longest = useRef<{ names: string; chars: number[] }>({ names: "", chars: [] });
+  if (longest.current.names !== names) longest.current = { names, chars: [] };
+  const chars = longest.current.chars;
+  columns.forEach((c, i) => {
+    // 2 more for the header's sort arrow.
+    let most = Math.max(chars[i] ?? 0, c.chars, c.name.length + 2);
+    for (let r = first; r < last; r++) {
+      const cell = rowAt(r)?.cells[i];
+      if (cell) most = Math.max(most, cell.null ? 4 : cell.text.length);
+    }
+    chars[i] = most;
+  });
+  const widths = resized?.length === columns.length ? resized : chars.slice(0, columns.length).map(widthOf);
 
   function resize(e: PointerEvent, col: number) {
     e.preventDefault();
@@ -230,7 +200,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
         {columns.map((column, c) => {
           const cell = row?.cells[c];
           const cur = on && sel.col === c;
-          const classes = [column.numeric && "n", cell?.null && "null", cur && "cur", cell?.edited && "edited"].filter(Boolean).join(" ");
+          const classes = [cell?.null && "null", cur && "cur", cell?.edited && "edited"].filter(Boolean).join(" ");
           return (
             <td key={c} className={classes || undefined} onClick={() => row && pick(i, c)} onContextMenu={(e) => row && menu(e, row, i, c)}>
               {cur && editing && row && edit ? (
@@ -245,7 +215,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
 
   return (
     <div className="gridwrap" ref={box} tabIndex={0} onKeyDown={key} onScroll={scrolled}>
-      <table style={{ width: gutter + widths.reduce((a, b) => a + b, 0) }}>
+      {count === 0 ? empty : <table style={{ width: gutter + widths.reduce((a, b) => a + b, 0) }}>
         <colgroup>
           {numbered && <col style={{ width: gutter }} />}
           {widths.map((w, i) => <col key={i} style={{ width: w }} />)}
@@ -254,7 +224,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
           <tr>
             {numbered && <th />}
             {columns.map((c, i) => (
-              <th key={i} className={c.numeric ? "n" : undefined} onClick={() => onSort?.(i)} aria-sort={sort?.col === i ? (sort.desc ? "descending" : "ascending") : undefined}>
+              <th key={i} onClick={() => onSort?.(i)} aria-sort={sort?.col === i ? (sort.desc ? "descending" : "ascending") : undefined}>
                 <b>{c.name}{sort?.col === i && (sort.desc ? " ▼" : " ▲")}</b>
                 <i className="grip" onPointerDown={(e) => resize(e, i)} onClick={(e) => e.stopPropagation()} />
               </th>
@@ -266,8 +236,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
           {rows}
           {below > 0 && <tr style={{ height: below }} aria-hidden="true" />}
         </tbody>
-      </table>
-      {count === 0 && <div className="empty">No rows.</div>}
+      </table>}
     </div>
   );
 }

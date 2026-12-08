@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net"
@@ -27,6 +28,10 @@ type MySQL struct {
 	id      int64
 	busy    atomic.Bool
 	version string
+
+	connector driver.Connector
+	readers   *sql.DB // one statement at a time, for reading rows; see rows.go
+	closing   closing
 }
 
 // MariaDB reports whether the server says it is MariaDB.
@@ -105,23 +110,35 @@ func ConnectMySQL(ctx context.Context, c Config, password string) (*MySQL, error
 	if err != nil {
 		return nil, err
 	}
-	m := &MySQL{pool: sql.OpenDB(connector)}
+	single := cfg.Clone()
+	single.MultiStatements = false
+	readers, err := mysql.NewConnector(single)
+	if err != nil {
+		return nil, err
+	}
+	m := &MySQL{pool: sql.OpenDB(connector), connector: readers, readers: sql.OpenDB(readers)}
+	m.readers.SetMaxOpenConns(4)
+	m.closing.start()
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	if m.conn, err = m.pool.Conn(ctx); err == nil {
 		err = m.conn.QueryRowContext(ctx, "SELECT VERSION(), CONNECTION_ID()").Scan(&m.version, &m.id)
 	}
 	if err != nil {
-		_ = m.pool.Close()
+		_ = m.Close()
 		return nil, fmt.Errorf("connection failed: %w", err)
 	}
 	return m, nil
 }
 
 func (m *MySQL) Close() error {
+	m.closing.cancel() // stops reads still running
+	_ = m.readers.Close()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	_ = m.conn.Close()
+	if m.conn != nil {
+		_ = m.conn.Close()
+	}
 	return m.pool.Close()
 }
 

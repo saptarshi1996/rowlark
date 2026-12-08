@@ -46,12 +46,13 @@ Done:
 - [x] UI on sample data, following the approved design: home page (edit and delete connections), connection menu and dialog, database › schema › object tree, data/structure/source views, query tabs, staged cell edits, search
 
 Next:
-- [ ] Connect the UI to the drivers: read rows and structure, run SQL, commit edits
+- [x] Browse real tables: the server filters, sorts (primary key breaks ties, so blocks do not overlap) and counts; the window reads blocks of 200 with LIMIT/OFFSET and cancels the ones it no longer wants. The filter runs as one statement on its own connection. Jumping far into a huge table is as slow as the server's OFFSET
+- [ ] Connect the rest to the drivers: run SQL, commit edits, structure and source
 - [ ] MySQL: structure (columns, indexes, foreign keys) and view and routine source
 - [ ] MySQL: notices (warnings), column origins, `mysql://` URLs
 - [ ] Postgres: request TCP keepalive on the server
 - [ ] Re-test against the Rust version's edge cases (not all were ported; see Git history before 2026-12-03)
-- [ ] Page real tables and query results into the window, and export. The window already pages both and scrolls past browsers' height limits (`frontend/src/scroll.ts`), but only over sample data held in memory. For real tables, let the server filter and sort
+- [ ] Page real query results into the window, and export. The window already pages them and scrolls past browsers' height limits (`frontend/src/scroll.ts`), but only over sample data held in memory
 - [ ] Measure grid scrolling and memory with large results
 - [ ] SQL highlighting, history, saved queries, autocomplete
 - [ ] SSH tunnels, signing and notarization

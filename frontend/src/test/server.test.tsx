@@ -14,7 +14,7 @@ const recent = () => screen.getByRole("region", { name: "Recent connections" });
 const sidebar = () => screen.getByRole("navigation", { name: "Objects" });
 const item = (name: string) => within(sidebar()).getByText(name).closest("button")!;
 const problem = "Reading rows from a server is not connected yet.";
-const nothing: Page = { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem };
+const nothing: Page = { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem, editable: false };
 
 async function app(change: (f: ReturnType<typeof fake>) => void = () => {}) {
   const f = fake();
@@ -78,6 +78,26 @@ describe("reading a server", () => {
     expect(api.Database).toHaveBeenCalledTimes(1);
   });
 
+  it("says when a schema or a database has nothing in it", async () => {
+    const { api } = await workspace((f) => {
+      f.api.Database.mockResolvedValue({ ...analytics, schemas: [{ name: "public", folders: [] }] });
+    });
+    const empty = () => within(sidebar()).queryAllByText("Empty").length;
+    click(item("analytics"));
+    await waitFor(() => expect(within(sidebar()).getAllByText("public")).toHaveLength(2));
+    expect(empty()).toBe(0); // not while the schema is closed
+    click(within(sidebar()).getAllByText("public")[1]);
+    expect(empty()).toBe(1);
+    // An engine without schemas has nothing to open under the database.
+    api.Database.mockResolvedValue({ name: "analytics", loaded: true, schemas: [] });
+    click(document.querySelector(".top .conn")!);
+    click(screen.getByRole("menuitem", { name: "Refresh schema" }));
+    click(button("Refresh", await screen.findByRole("dialog")));
+    await waitFor(() => expect(api.Database).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(sidebar()).queryAllByText("public")).toHaveLength(1));
+    expect(empty()).toBe(1);
+  });
+
   it("closes a database that cannot be read, and says why", async () => {
     const { api } = await workspace((f) => {
       f.api.Database.mockRejectedValue(new Error("permission denied for database"));
@@ -95,7 +115,7 @@ describe("reading a server", () => {
       f.api.Source.mockResolvedValue({ text: "", properties: nothing });
     });
     expect(await screen.findByText(problem)).toBeTruthy();
-    expect(screen.queryByText("No rows.")).toBeNull();
+    expect(screen.queryByText("No rows")).toBeNull();
     expect(screen.queryByText(/of 0 rows/)).toBeNull();
     click(button("Structure"));
     await waitFor(() => expect(screen.getByText(problem)).toBeTruthy());

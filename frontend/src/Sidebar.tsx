@@ -20,16 +20,22 @@ export function Sidebar({ space, toggle, open }: {
     );
     return space.open[id];
   };
+  // Says why there is nothing under an open line.
+  const note = (id: string, depth: number, text: string) =>
+    lines.push(<div key={path(id, "note")} className="item hint" style={{ paddingLeft: 40 + depth * 16 }}>{text}</div>);
 
   for (const d of space.data.databases) {
     if (!folder(path(d.name), d.name, 0, d.name, undefined, true)) continue;
-    if (!d.loaded) lines.push(<div key={path(d.name, "loading")} className="item loading">Loading…</div>);
+    if (!d.loaded) note(path(d.name), 1, "Loading…");
+    // Engines without schemas have only the one unnamed schema, if any.
+    else if (d.schemas.every((s) => !s.name && !s.folders.length)) note(path(d.name), 1, "Empty");
     for (const s of d.schemas) {
       // Engines without schemas have no schema level.
       let depth = 1;
       if (s.name) {
         if (!folder(path(d.name, s.name), d.name, 1, s.name)) continue;
         depth = 2;
+        if (!s.folders.length) note(path(d.name, s.name), 2, "Empty");
       }
       for (const f of s.folders) {
         if (!folder(path(d.name, s.name, f.kind), d.name, depth, f.kind, f.objects.length)) continue;

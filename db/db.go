@@ -40,6 +40,7 @@ type Origin struct{ Schema, Table, Column string }
 
 type Column struct {
 	Name, Type string
+	Numeric    bool    // set by ReadRows
 	Origin     *Origin // nil unless it is a plain table column (Postgres only)
 }
 
@@ -92,6 +93,9 @@ type Driver interface {
 	Databases(ctx context.Context) ([]string, error)
 	// Browse lists what a database holds, by schema; "" is the one connected to.
 	Browse(ctx context.Context, database string) ([]Schema, error)
+	// ReadRows and CountRows look into one table. Cancelling ctx stops them.
+	ReadRows(ctx context.Context, q TableQuery) (Block, error)
+	CountRows(ctx context.Context, q TableQuery) (int64, error)
 	Close() error
 }
 

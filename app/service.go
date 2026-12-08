@@ -48,6 +48,7 @@ type Service struct {
 	settings map[string]settings
 	live     map[string]db.Driver // the open connections
 	problem  error                // why the file could not be read
+	fetched  map[string]*fetched  // the rows lately read, by object
 	now      func() time.Time
 }
 
@@ -55,7 +56,7 @@ type Service struct {
 func New() *Service {
 	conns := model.SampleConnections()
 	return &Service{conns: conns, recent: recentFrom(conns), data: map[string]*held{}, results: map[string]*model.Table{}, now: time.Now,
-		settings: map[string]settings{}, live: map[string]db.Driver{}}
+		settings: map[string]settings{}, live: map[string]db.Driver{}, fetched: map[string]*fetched{}}
 }
 
 // Connection is a saved connection without anything secret.
@@ -219,6 +220,7 @@ func (s *Service) Disconnect(name string) {
 		}
 	}
 	move(s.results, name, "")
+	move(s.fetched, name, "")
 	d := s.live[name]
 	delete(s.live, name)
 	s.mu.Unlock()
@@ -249,6 +251,7 @@ func (s *Service) rename(old, name string) {
 	}
 	move(s.data, old, name)
 	move(s.results, old, name)
+	move(s.fetched, old, name)
 	if d := s.live[old]; d != nil && name != "" {
 		s.live[name] = d
 		delete(s.live, old)

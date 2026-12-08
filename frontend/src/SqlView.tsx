@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { message } from "./ConnectionDialog";
-import { Grid, useBlocks } from "./Grid";
+import { Grid } from "./Grid";
+import { useBlocks } from "./rows";
 import type { ViewProps } from "./ObjectView";
 import type { Result, Row } from "./types";
 
@@ -85,6 +86,6 @@ function Results({ api, system, conn, tab, result, failed }: Pick<ViewProps, "ap
   const copy = (row: Row, col: number) =>
     void api.ResultValue(conn, tab.id, row.id, col).then((v) => system.copy(v.null ? "NULL" : v.text), failed);
   return (
-    <Grid numbered columns={result.page.columns} count={result.page.matched} rowAt={(i) => rowAt(i) ?? result.page.rows[i]} need={need} onCopy={copy} />
+    <Grid numbered reset={result.id} columns={result.page.columns} count={result.page.matched} rowAt={(i) => rowAt(i) ?? result.page.rows[i]} need={need} onCopy={copy} />
   );
 }

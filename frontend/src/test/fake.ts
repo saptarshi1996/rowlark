@@ -36,7 +36,7 @@ export function fake(rows = 5) {
   let runs = 0;
   const edits = new Map<string, { text: string; null: boolean }>();
   const pageOf = (list: Row[], offset = 0, limit = list.length, cols = columns): Page => ({
-    columns: cols, matched: list.length, total: rows, unsaved: edits.size, problem: "",
+    columns: cols, matched: list.length, total: rows, unsaved: edits.size, problem: "", editable: true,
     rows: list.slice(offset, offset + limit).map((r) => ({
       id: r.id,
       cells: r.cells.map((c, i) => {
@@ -46,7 +46,7 @@ export function fake(rows = 5) {
     })),
   });
   const text = (names: string[], ...values: string[][]): Page => ({
-    columns: names.map((n) => column(n)), matched: values.length, total: values.length, unsaved: 0, problem: "",
+    columns: names.map((n) => column(n)), matched: values.length, total: values.length, unsaved: 0, problem: "", editable: false,
     rows: values.map((v, id) => ({ id, cells: v.map((t) => ({ text: t, null: false, edited: false })) })),
   });
   const find = (name: string) => {
@@ -90,13 +90,16 @@ export function fake(rows = 5) {
       return name;
     }),
     Test: vi.fn(async (_old: string, _f: unknown) => {}),
-    Rows: vi.fn(async (_r: Ref, q: Query) => {
+    Rows: vi.fn(async (r: Ref, q: Query) => {
       let list = data;
-      if (q.where === "bad") return { ...pageOf(list, q.offset, q.limit), problem: "unknown column" };
+      const answer = (l: Row[]) => ({ ...pageOf(l, q.offset, q.limit), editable: r.kind === "Tables" });
+      if (q.where === "bad") return { ...answer(list), problem: "unknown column" };
       if (q.where === "none") list = [];
       if (q.sort >= 0) list = [...list].sort((a, b) => a.cells[q.sort].text.localeCompare(b.cells[q.sort].text, undefined, { numeric: true }) * (q.desc ? -1 : 1));
-      return pageOf(list, q.offset, q.limit);
+      return answer(list);
     }),
+    Count: vi.fn(async (_r: Ref, _where: string) => rows),
+    CloseTable: vi.fn(async (_r: Ref) => {}),
     Value: vi.fn(async (_r: Ref, id: number, col: number) => ({ ...data[id].cells[col], ...edits.get(`${id}.${col}`), edited: false })),
     Edit: vi.fn(async (_r: Ref, id: number, col: number, value: string, isNull: boolean) => {
       if (value === "refuse") throw new Error("the value was refused");

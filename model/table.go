@@ -24,6 +24,7 @@ type Value struct {
 	Text    string
 	Null    bool
 	Default bool
+	Raw     bool // Text is already SQL, such as X'ff'
 }
 
 func Text(s string) Value { return Value{Text: s} }
@@ -60,6 +61,7 @@ func (r *Row) Get(c int) Value {
 
 // Table is one table's loaded rows. The first column is treated as the primary key.
 type Table struct {
+	Schema  string // written before the name in SQL, when set
 	Name    string
 	Columns []Column
 	Rows    []*Row
@@ -176,6 +178,9 @@ func literal(v Value, typ string, d Dialect) string {
 	if v.Null {
 		return "NULL"
 	}
+	if v.Raw {
+		return v.Text
+	}
 	s := strings.ReplaceAll(v.Text, "'", "''")
 	if d == MySQL {
 		// MySQL treats backslash as an escape inside strings.
@@ -216,6 +221,9 @@ func (t *Table) Insert(r *Row, d Dialect) string {
 		}
 	}
 	name := quoteIdent(t.Name, d)
+	if t.Schema != "" {
+		name = quoteIdent(t.Schema, d) + "." + name
+	}
 	if len(cols) == 0 {
 		if d == MySQL {
 			return "INSERT INTO " + name + " () VALUES ();"

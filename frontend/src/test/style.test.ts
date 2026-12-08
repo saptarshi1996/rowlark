@@ -15,3 +15,11 @@ describe("bars", () => {
     expect((px(bar, / height: (\d+)px/) - border - control) / 2).toBe(gap);
   });
 });
+
+describe("grid", () => {
+  it("aligns every column the same way, headers included", () => {
+    const aligned = css.split("\n").filter((l) => /^\.gridwrap [^{]*\bt[hd]\b/.test(l) && l.includes("text-align"));
+    expect(aligned.length).toBeGreaterThan(0);
+    for (const rule of aligned) expect(rule).toMatch(/text-align: (right|inherit)/);
+  });
+});

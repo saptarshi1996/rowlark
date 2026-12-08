@@ -46,8 +46,8 @@ func TestListsAreNeverNull(t *testing.T) {
 		}
 		check("Open", w)
 	}
-	check("Rows", s.Rows(users, unsorted))
-	check("none", s.Rows(users, Query{Where: "plan = 'none'", Sort: -1}))
+	check("Rows", s.Rows(context.Background(), users, unsorted))
+	check("none", s.Rows(context.Background(), users, Query{Where: "plan = 'none'", Sort: -1}))
 	check("Parts", s.Parts("Tables"))
 	check("Structure", s.Structure(users, "Indexes"))
 	check("Source", s.Source(Ref{Name: "v", Kind: "Views"}))
@@ -130,7 +130,7 @@ func TestEditCommitDiscard(t *testing.T) {
 	if err := s.Edit(users, 0, 3, "gold", false); err != nil {
 		t.Fatal(err)
 	}
-	p := s.Rows(users, unsorted)
+	p := s.Rows(context.Background(), users, unsorted)
 	if p.Unsaved != 1 || p.Rows[0].Cells[3] != (Cell{Text: "gold", Edited: true}) || s.Unsaved("local-postgres") != 1 {
 		t.Fatalf("%+v", p.Rows[0])
 	}
@@ -194,7 +194,7 @@ func TestDisconnectDiscards(t *testing.T) {
 
 func TestBlocksSortAndFilter(t *testing.T) {
 	s := New()
-	p := s.Rows(users, Query{Sort: 4, Desc: true, Offset: 10, Limit: 5})
+	p := s.Rows(context.Background(), users, Query{Sort: 4, Desc: true, Offset: 10, Limit: 5})
 	if p.Total != 200 || p.Matched != 200 || len(p.Rows) != 5 {
 		t.Fatal(p.Total, len(p.Rows))
 	}
@@ -205,11 +205,11 @@ func TestBlocksSortAndFilter(t *testing.T) {
 	if p.Columns[0] != (Column{Name: "id", Type: "bigint", Numeric: true, Chars: 5}) {
 		t.Fatalf("%+v", p.Columns[0])
 	}
-	p = s.Rows(users, Query{Where: "plan = 'pro'", Sort: -1, Offset: 1000})
+	p = s.Rows(context.Background(), users, Query{Where: "plan = 'pro'", Sort: -1, Offset: 1000})
 	if p.Matched != 80 || len(p.Rows) != 0 || p.Total != 200 {
 		t.Fatal(p.Matched, len(p.Rows))
 	}
-	p = s.Rows(users, Query{Where: "nope = 1", Sort: -1, Offset: -5})
+	p = s.Rows(context.Background(), users, Query{Where: "nope = 1", Sort: -1, Offset: -5})
 	if p.Problem == "" || p.Matched != 200 || len(p.Rows) != 200 {
 		t.Fatal(p.Problem, len(p.Rows))
 	}
@@ -221,7 +221,7 @@ func TestLongValuesAreCutForTheGridOnly(t *testing.T) {
 	if err := s.Edit(users, 0, 1, long, false); err != nil {
 		t.Fatal(err)
 	}
-	p := s.Rows(users, unsorted)
+	p := s.Rows(context.Background(), users, unsorted)
 	if got := p.Rows[0].Cells[1].Text; got != strings.Repeat("é", maxCell)+"…" {
 		t.Fatal(len(got))
 	}

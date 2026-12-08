@@ -23,11 +23,26 @@ export function CloseResult(conn: string, tab: number): $CancellablePromise<void
 }
 
 /**
+ * CloseTable lets go of a closed tab's rows.
+ */
+export function CloseTable(r: $models.Ref): $CancellablePromise<void> {
+    return $Call.ByID(2875779704, r);
+}
+
+/**
  * Commit accepts the staged edits and says how many there were. Nothing is sent
  * to a database yet.
  */
 export function Commit(r: $models.Ref): $CancellablePromise<number> {
     return $Call.ByID(1120440445, r);
+}
+
+/**
+ * Count is how many rows pass the filter. On a large table it takes a while, so
+ * the rows do not wait for it.
+ */
+export function Count(r: $models.Ref, where: string): $CancellablePromise<number> {
+    return $Call.ByID(4139964175, r, where);
 }
 
 /**

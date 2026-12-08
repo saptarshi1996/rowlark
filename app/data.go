@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -61,7 +62,9 @@ type Page struct {
 	Matched int      `json:"matched"` // rows passing the filter
 	Total   int      `json:"total"`
 	Unsaved int      `json:"unsaved"`
-	Problem string   `json:"problem"` // why the filter was not applied
+	Problem string   `json:"problem"` // why the filter was not applied, or nothing was read
+	// Whether cells can be changed. Server tables cannot be, yet.
+	Editable bool `json:"editable"`
 }
 
 func key(r Ref) string { return r.Conn + "\x00" + r.DB + "\x00" + r.Schema + "\x00" + r.Name }
@@ -181,24 +184,25 @@ func page(t *model.Table, ids []int, offset, limit, unsaved int) Page {
 }
 
 // A real table must never be shown made-up rows. These say what is missing.
-var errNotYet = errors.New("reading rows from a server is not connected yet")
+var errNotYet = errors.New("editing rows on a server is not connected yet")
 
 func notYet() Page {
 	p := noRows()
-	p.Problem = "Reading rows from a server is not connected yet."
+	p.Problem = "Reading structure and source from a server is not connected yet."
 	return p
 }
 
 // Rows is a block of a table, filtered and sorted.
-func (s *Service) Rows(r Ref, q Query) Page {
+func (s *Service) Rows(ctx context.Context, r Ref, q Query) Page {
 	if !s.sample() {
-		return notYet()
+		return s.read(ctx, r, q)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.table(r)
 	v := t.order(q)
 	p := page(t.Table, v.ids, q.Offset, q.Limit, t.Pending())
+	p.Editable = r.Kind == string(model.Tables)
 	if v.err != nil {
 		p.Problem = v.err.Error()
 	}
@@ -218,6 +222,9 @@ func (s *Service) cell(r Ref, id, col int) (*held, *model.Row, error) {
 
 // Value is one cell in full, for editing and copying.
 func (s *Service) Value(r Ref, id, col int) (Cell, error) {
+	if !s.sample() {
+		return s.serverValue(r, id, col)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, row, err := s.cell(r, id, col)
@@ -282,6 +289,9 @@ func (s *Service) dialect(conn string) model.Dialect {
 
 // InsertSQL is a row written out as an INSERT, to copy.
 func (s *Service) InsertSQL(r Ref, id int) (string, error) {
+	if !s.sample() {
+		return s.serverInsert(r, id)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, row, err := s.cell(r, id, 0)
