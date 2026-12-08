@@ -54,6 +54,6 @@ Next:
 - [ ] Postgres: request TCP keepalive on the server
 - [ ] Re-test against the Rust version's edge cases (not all were ported; see Git history before 2026-12-03)
 - [ ] Export, straight from the driver to the file
-- [ ] Measure grid scrolling and memory with large results
+- [ ] Measure grid scrolling and memory with large results. Measured 2026-12-09 (M1, 48k rows): scrolling used up to 400 MB at a normal speed and 1.2 GB when flung, all graphics buffers freed within seconds; a layer for the grid's table brought that to about 210 MB and 600 MB. Even a blank tall page costs 800 MB when flung, so the rest is WebKit's. Large query results are not measured
 - [ ] SQL highlighting, history, saved queries, autocomplete
 - [ ] SSH tunnels, signing and notarization

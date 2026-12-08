@@ -26,6 +26,16 @@
 - **A prompt before `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`.** Permissions stay the database's job.
 - **Small.** Go and the system's own web view; no browser is bundled. Always dark.
 
+### Footprint
+
+| | |
+|---|---|
+| Download (`.dmg`) | 6 MB |
+| Installed | 15 MB |
+| Memory, just opened | about 90 MB |
+
+Version 0.1.0 on an Apple M1 with macOS 27.2, measured with `scripts/measure.sh`. The memory figure includes the web view's own processes. It is for the app at rest: it grows as you open tables and run queries.
+
 ### Not yet
 
 Saving cell edits, structure and source views, and export. Their screens can be tried on made-up data with `ROWLARK_SAMPLE=1`.
@@ -39,6 +49,14 @@ git clone https://github.com/saptarshi1996/rowlark.git
 cd rowlark
 scripts/package-app.sh && open Rowlark.app
 ```
+
+To make a disk image for someone else to install:
+
+```sh
+scripts/make-dmg.sh
+```
+
+It is not signed with an Apple developer certificate, so the first time they open it they have to allow it in **System Settings → Privacy & Security → Open Anyway**.
 
 To look around without a database:
 

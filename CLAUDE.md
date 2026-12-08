@@ -32,6 +32,8 @@ Knows JavaScript/TypeScript and Go. Prefer boring, readable code, and comment th
 ## Commands
 
 - Run: `scripts/package-app.sh && open Rowlark.app`
+- Disk image for testers: `scripts/make-dmg.sh`
+- Sizes and memory quoted in README: `scripts/measure.sh` (update README when they move)
 - After changing `app/`: `scripts/gen-bindings.sh`
 - Unit tests: `go test ./...` (database tests are skipped) and, in `client/`, `npm run coverage` and `npx tsc --noEmit`
 - All tests: `scripts/gen-test-certs.sh && docker compose up -d --wait`, then `ROWLARK_DB_TESTS=1 go test -count=1 -coverprofile=coverage.out ./db ./model ./app`

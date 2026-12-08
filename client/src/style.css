@@ -162,7 +162,8 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 
 /* grid: columns fill the window, one faint line per row, nothing else. */
 .gridwrap { flex: 1; min-height: 0; overflow: auto; }
-.gridwrap table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-family: var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Its own layer halves what WebKit uses while scrolling a large table. */
+.gridwrap table { will-change: transform; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-family: var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gridwrap th, .gridwrap td { overflow: hidden; text-overflow: ellipsis; padding: 0 16px; text-align: right; }
 .gridwrap th { position: sticky; top: 0; z-index: 1; height: 36px; background: var(--bg); color: var(--muted); font: 600 0.86em var(--ui); border-bottom: 1px solid var(--line); }
 .gridwrap th b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }

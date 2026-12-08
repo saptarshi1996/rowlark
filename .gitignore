@@ -1,6 +1,7 @@
 # Build output
 /rowlark
 /Rowlark.app/
+/*.dmg
 coverage.out
 client/node_modules/
 client/dist/
