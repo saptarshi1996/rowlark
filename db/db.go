@@ -115,6 +115,10 @@ type Driver interface {
 	// the values written in, for the user to look at.
 	ReadSQL(ctx context.Context, q TableQuery) (string, error)
 	EditSQL(ctx context.Context, q EditQuery) ([]string, error)
+	// Structure is one section of an object's Structure screen, and Definition
+	// is what a view, function, sequence or type is made of.
+	Structure(ctx context.Context, o ObjectRef, part string) (Section, error)
+	Definition(ctx context.Context, o ObjectRef) (Definition, error)
 	Close() error
 }
 

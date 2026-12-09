@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, TOAST_MS } from "../App";
 import { shortcutList } from "../Dialogs";
+import { hintFor } from "../ObjectView";
 import { MAX_TALL } from "../scroll";
 import { fake, LONG, NASTY } from "./fake";
 
@@ -666,6 +667,15 @@ describe("table data", () => {
     await waitFor(() => expect(api.Rows.mock.calls.length).toBeGreaterThan(reads));
   });
 
+  it("hints at a condition using the table's own columns", async () => {
+    await workspace();
+    expect((screen.getByRole("textbox", { name: "WHERE" }) as HTMLInputElement).placeholder).toBe("id = … AND name IS NULL");
+    expect(hintFor(["id"])).toBe("id = …");
+    expect(hintFor(["Odd Name", "id", "note"])).toBe("id = … AND note IS NULL"); // names needing quotes are skipped
+    expect(hintFor(["Odd Name"])).toBe("");
+    expect(hintFor([])).toBe("");
+  });
+
   it("holds only the rows near the view", async () => {
     const { api } = await workspace(5000);
     const drawn = () => document.querySelectorAll(".gridwrap tbody tr:not([aria-hidden])").length;
@@ -707,21 +717,31 @@ describe("table data", () => {
 });
 
 describe("structure and other objects", () => {
-  it("shows the parts of a table and writes SQL for a new index", async () => {
+  it("shows the parts of a table", async () => {
     const { system } = await workspace();
     click(button("Structure"));
     await screen.findByRole("button", { name: "Indexes" });
-    expect(screen.queryByRole("button", { name: "New index" })).toBeNull();
+    expect([...document.querySelectorAll(".gridwrap td.gut")].map((c) => c.textContent)).toEqual(["1", "2"]); // rows are numbered here too
     click(await screen.findByRole("cell", { name: "name" }));
     fireEvent.keyDown(grid(), { key: "Enter" }); // read only
     fireEvent.keyDown(grid(), { key: "c", metaKey: true });
     expect(system.copy).toHaveBeenCalledWith("name");
     click(button("Indexes"));
     expect(await screen.findByText("users_pkey")).toBeTruthy();
-    click(button("New index"));
-    const sql = (await screen.findByRole("textbox", { name: "SQL" })) as HTMLTextAreaElement;
-    expect(sql.value).toBe("CREATE INDEX users_column_idx ON users (column_name);");
-    expect(screen.getByText("Nothing has run yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /new index/i })).toBeNull(); // changing structure is done in SQL
+  });
+
+  it("says when a table has none of a part", async () => {
+    const { api } = await workspace();
+    click(button("Structure"));
+    const orig = api.Structure.getMockImplementation()!;
+    api.Structure.mockImplementation(async (r, part) => (part === "Indexes" ? { ...(await orig(r, "Columns")), rows: [], matched: 0, total: 0 } : orig(r, part)));
+    click(await screen.findByRole("button", { name: "Indexes" }));
+    expect(await screen.findByText("users has no indexes.")).toBeTruthy();
+    // A server that cannot read it says why, in its own words.
+    api.Structure.mockImplementation(async () => ({ ...(await orig({} as never, "Columns")), columns: [], rows: [], problem: "permission denied for table users" }));
+    click(button("Columns"));
+    expect(await screen.findByText("permission denied for table users")).toBeTruthy();
   });
 
   it("writes a query for the table", async () => {

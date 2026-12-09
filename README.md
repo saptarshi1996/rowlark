@@ -38,7 +38,7 @@ Version 0.1.0 on an Apple M1 with macOS 27.2, measured with `scripts/measure.sh`
 
 ### Not yet
 
-Structure and source views, and export. Their screens can be tried on made-up data with `ROWLARK_SAMPLE=1`.
+Export.
 
 ## Build it
 

@@ -25,6 +25,7 @@ type server struct {
 	queries  []db.TableQuery
 	applied  []db.EditQuery // what Commit sent
 	keyless  bool           // the tables have no primary key
+	objects  []db.ObjectRef // what Structure and Definition were asked about
 	mu       sync.Mutex
 	in       []string
 	state    db.TxState
@@ -365,13 +366,13 @@ func TestRealTablesNeverShowSampleRows(t *testing.T) {
 	fakeServers(t, nil)
 	save(t, s, "", shop)
 	r := Ref{Conn: "shop", DB: "shop", Schema: "public", Name: "users", Kind: "Tables"}
-	for name, p := range map[string]Page{"rows": s.Rows(context.Background(), r, everything), "structure": s.Structure(r, "Columns"), "source": s.Source(r).Properties} {
+	for name, p := range map[string]Page{"rows": s.Rows(context.Background(), r, everything), "structure": s.Structure(context.Background(), r, "Columns"), "source": s.Source(context.Background(), r).Properties} {
 		noNil(t, name, reflect.ValueOf(p))
 		if len(p.Rows) != 0 || len(p.Columns) != 0 || p.Problem == "" {
 			t.Error(name, p)
 		}
 	}
-	if s.Source(r).Text != "" {
+	if s.Source(context.Background(), r).Text != "" {
 		t.Error("made-up source")
 	}
 	if res := s.Run(context.Background(), "shop", "shop", 1, "select * from users"); res.Ran || !res.Failed || !strings.HasPrefix(res.Status, "Not connected") {
@@ -400,9 +401,6 @@ func TestMySQLQueriesNameTheDatabase(t *testing.T) {
 	// The connection may be using another database than the table's.
 	r := Ref{Conn: "my", DB: "archive", Name: "users", Kind: "Tables"}
 	if got := s.SelectSQL(r); got != "SELECT * FROM archive.users LIMIT 100;" {
-		t.Fatal(got)
-	}
-	if got := s.IndexSQL(r); got != "CREATE INDEX users_column_idx ON archive.users (column_name);" {
 		t.Fatal(got)
 	}
 }

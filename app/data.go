@@ -192,9 +192,10 @@ func page(t *model.Table, ids []int, offset, limit, unsaved int) Page {
 // A real table must never be shown made-up rows.
 var errNotSample = errors.New("this is only for sample data")
 
-func notYet() Page {
+// problem is a page with nothing in it but why.
+func problem(err error) Page {
 	p := noRows()
-	p.Problem = "Reading structure and source from a server is not connected yet."
+	p.Problem = err.Error()
 	return p
 }
 
@@ -308,15 +309,6 @@ func (s *Service) SelectSQL(r Ref) string {
 	return "SELECT * FROM " + model.Qualified(s.namespace(r), r.Name, s.dialect(r.Conn)) + " LIMIT 100;"
 }
 
-// IndexSQL is the start of a CREATE INDEX, for the user to finish and run.
-func (s *Service) IndexSQL(r Ref) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d := s.dialect(r.Conn)
-	return "CREATE INDEX " + model.Qualified("", r.Name+"_column_idx", d) +
-		" ON " + model.Qualified(s.namespace(r), r.Name, d) + " (column_name);"
-}
-
 // namespace is what to write before a table's name. On MySQL it is the
 // database, since the connection may be using another one.
 func (s *Service) namespace(r Ref) string {
@@ -330,9 +322,9 @@ func (s *Service) namespace(r Ref) string {
 func (s *Service) Parts(kind string) []string { return model.Parts(model.Kind(kind)) }
 
 // Structure is one of those sections.
-func (s *Service) Structure(r Ref, part string) Page {
+func (s *Service) Structure(ctx context.Context, r Ref, part string) Page {
 	if !s.sample() {
-		return notYet()
+		return s.serverStructure(ctx, r, part)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -347,9 +339,9 @@ type Source struct {
 	Properties Page   `json:"properties"`
 }
 
-func (s *Service) Source(r Ref) Source {
+func (s *Service) Source(ctx context.Context, r Ref) Source {
 	if !s.sample() {
-		return Source{Properties: notYet()}
+		return s.serverSource(ctx, r)
 	}
 	if text := model.SampleSource(model.Kind(r.Kind), r.Schema, r.Name); text != "" {
 		return Source{Text: text, Properties: Page{Columns: []Column{}, Rows: []Row{}}}

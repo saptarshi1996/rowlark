@@ -261,3 +261,28 @@ func TestRowsFromRealServers(t *testing.T) {
 		s.Disconnect(engine)
 	}
 }
+
+func (s *server) Structure(_ context.Context, o db.ObjectRef, part string) (db.Section, error) {
+	s.objects = append(s.objects, o)
+	if err := s.fail["structure"]; err != nil {
+		return db.Section{}, err
+	}
+	if part == "Triggers" {
+		return db.Section{Head: []string{"Name", "When"}, Rows: [][]string{}}, nil
+	}
+	return db.Section{Head: []string{"Column", "Type"}, Rows: [][]string{{"id", "integer"}, {"note", strings.Repeat("é", 1000)}}}, nil
+}
+
+func (s *server) Definition(_ context.Context, o db.ObjectRef) (db.Definition, error) {
+	s.objects = append(s.objects, o)
+	if err := s.fail["definition"]; err != nil {
+		return db.Definition{}, err
+	}
+	switch o.Kind {
+	case db.ViewObject:
+		return db.Definition{SQL: "CREATE VIEW v AS SELECT 1"}, nil
+	case db.SequenceObject:
+		return db.Definition{Properties: db.Section{Head: []string{"Property", "Value"}, Rows: [][]string{{"Start", "5"}}}}, nil
+	}
+	return db.Definition{}, nil // an aggregate, say
+}

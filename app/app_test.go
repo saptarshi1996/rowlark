@@ -49,9 +49,9 @@ func TestListsAreNeverNull(t *testing.T) {
 	check("Rows", s.Rows(context.Background(), users, everything))
 	check("none", s.Rows(context.Background(), users, Query{Where: "plan = 'none'"}))
 	check("Parts", s.Parts("Tables"))
-	check("Structure", s.Structure(users, "Indexes"))
-	check("Source", s.Source(Ref{Name: "v", Kind: "Views"}))
-	check("Properties", s.Source(Ref{Name: "s", Kind: "Sequences"}))
+	check("Structure", s.Structure(context.Background(), users, "Indexes"))
+	check("Source", s.Source(context.Background(), Ref{Name: "v", Kind: "Views"}))
+	check("Properties", s.Source(context.Background(), Ref{Name: "s", Kind: "Sequences"}))
 	check("Run", s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "nonsense"))
 	check("Results", s.Results("local-postgres", 1, 0, 10))
 	for _, name := range s.Home().Connections {
@@ -238,9 +238,6 @@ func TestSQLWritten(t *testing.T) {
 	if got := s.SelectSQL(users); got != "SELECT * FROM public.users LIMIT 100;" {
 		t.Fatal(got)
 	}
-	if got := s.IndexSQL(users); got != "CREATE INDEX users_column_idx ON public.users (column_name);" {
-		t.Fatal(got)
-	}
 	mysql := Ref{Conn: "local-mysql8", DB: "rowlark_test", Name: "Order Items", Kind: "Tables"}
 	if got := s.SelectSQL(mysql); got != "SELECT * FROM `Order Items` LIMIT 100;" {
 		t.Fatal(got)
@@ -263,14 +260,14 @@ func TestStructureAndSource(t *testing.T) {
 	if len(s.Parts("Tables")) != 5 {
 		t.Fatal(s.Parts("Tables"))
 	}
-	if p := s.Structure(users, "Columns"); len(p.Rows) != 7 || p.Columns[0].Name != "Column" {
+	if p := s.Structure(context.Background(), users, "Columns"); len(p.Rows) != 7 || p.Columns[0].Name != "Column" {
 		t.Fatalf("%+v", p)
 	}
-	view := s.Source(Ref{Schema: "public", Name: "active_users", Kind: "Views"})
+	view := s.Source(context.Background(), Ref{Schema: "public", Name: "active_users", Kind: "Views"})
 	if !strings.HasPrefix(view.Text, "CREATE VIEW public.active_users") {
 		t.Fatal(view.Text)
 	}
-	seq := s.Source(Ref{Name: "users_id_seq", Kind: "Sequences"})
+	seq := s.Source(context.Background(), Ref{Name: "users_id_seq", Kind: "Sequences"})
 	if seq.Text != "" || len(seq.Properties.Rows) == 0 {
 		t.Fatalf("%+v", seq)
 	}

@@ -123,7 +123,6 @@ export function fake(rows = 5) {
     FilterFor: vi.fn(async (_r: Ref, id: number, col: number) => `${columns[col].name} = '${data[id].cells[col].text}'`),
     InsertSQL: vi.fn(async (_r: Ref, id: number) => `INSERT INTO users VALUES (${id + 1});`),
     SelectSQL: vi.fn(async (r: Ref) => `SELECT * FROM ${r.name} LIMIT 100;`),
-    IndexSQL: vi.fn(async (r: Ref) => `CREATE INDEX ${r.name}_column_idx ON ${r.name} (column_name);`),
     Parts: vi.fn(async (kind: string) => (kind === "Tables" ? ["Columns", "Indexes"] : ["Columns"])),
     Structure: vi.fn(async (_r: Ref, part: string) => (part === "Indexes" ? text(["Name"], ["users_pkey"]) : text(["Column"], ["id"], ["name"]))),
     Source: vi.fn(async (r: Ref) =>

@@ -113,13 +113,6 @@ export function Home(): $CancellablePromise<$models.Home> {
 }
 
 /**
- * IndexSQL is the start of a CREATE INDEX, for the user to finish and run.
- */
-export function IndexSQL(r: $models.Ref): $CancellablePromise<string> {
-    return $Call.ByID(2161427800, r);
-}
-
-/**
  * InsertSQL is a row written out as an INSERT, to copy.
  */
 export function InsertSQL(r: $models.Ref, id: number): $CancellablePromise<string> {

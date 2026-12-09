@@ -5,7 +5,7 @@ import { message } from "./ConnectionDialog";
 import { Grid } from "./Grid";
 import { useRows } from "./rows";
 import { hasRows, refOf, type Tab, type View } from "./state";
-import { Dialog, Icon, Nothing, plural, Segment } from "./ui";
+import { Dialog, Nothing, plural, Segment } from "./ui";
 import type { Api, CommitResult, Page, Review, Row, Source, System } from "./types";
 
 export interface Note {
@@ -164,7 +164,7 @@ function Data(props: ViewProps) {
   const unsaved = page?.unsaved ?? 0;
   return (
     <>
-      <Filter where={tab.where} clear={clear}
+      <Filter where={tab.where} clear={clear} hint={hintFor(page?.columns.map((c) => c.name) ?? [])}
         // Applying the same filter again reads again.
         apply={(where) => { say({ text: "" }); if (where === tab.where) reload(); else patch({ where }); }} />
       {refused && (
@@ -246,7 +246,18 @@ function Data(props: ViewProps) {
 }
 
 /** Always there: rows are never hidden without it showing. */
-function Filter({ where, apply, clear }: { where: string; apply: (where: string) => void; clear: () => void }) {
+/**
+ * An example condition made from the table's own columns, so it is never wrong
+ * for the table. Names that would need quoting are left out: how to quote them
+ * depends on the server.
+ */
+export function hintFor(names: string[]): string {
+  const [a, b] = names.filter((n) => /^[a-z_][a-z0-9_]*$/.test(n));
+  if (!a) return "";
+  return b ? `${a} = … AND ${b} IS NULL` : `${a} = …`;
+}
+
+function Filter({ where, apply, clear, hint }: { where: string; apply: (where: string) => void; clear: () => void; hint: string }) {
   const [text, setText] = useState(where);
   const box = useRef<HTMLInputElement>(null);
   // A filter set from elsewhere, such as "Filter by this value", shows here.
@@ -264,8 +275,7 @@ function Filter({ where, apply, clear }: { where: string; apply: (where: string)
     <form className="filter" role="search" onSubmit={(e) => { e.preventDefault(); apply(text.trim()); }}>
       <div className="wherebox">
         <label htmlFor="where">WHERE</label>
-        <input id="where" ref={box} className="in" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-          placeholder="plan <> 'free' AND balance > 100" value={text} onChange={(e) => setText(e.target.value)}
+        <input id="where" ref={box} className="in" spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={hint} value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") { setText(""); clear(); } }} />
         {(text || where) && <button type="button" className="x" aria-label="Clear WHERE" onClick={() => { setText(""); clear(); }}>×</button>}
       </div>
@@ -313,16 +323,17 @@ export function ContextMenu({ x, y, items, close }: {
 const unreadable = (page: Page | null) => (page && !page.columns.length ? page.problem : "");
 
 /** A read-only table of text. */
-function Plain({ page, system }: { page: Page; system: System }) {
+function Plain({ page, system, none }: { page: Page; system: System; none?: string }) {
   if (unreadable(page)) return <Nothing title="Nothing to show"><p>{page.problem}</p></Nothing>;
   return (
-    <Grid columns={page.columns} count={page.rows.length} rowAt={(i) => page.rows[i]}
+    <Grid numbered columns={page.columns} count={page.rows.length} rowAt={(i) => page.rows[i]}
+      empty={none ? <Nothing title={none} /> : undefined}
       onCopy={(row, col) => void system.copy(row.cells[col].text)} />
   );
 }
 
 function Structure(props: ViewProps) {
-  const { api, system, conn, tab, patch, query, note } = props;
+  const { api, system, conn, tab, patch, note } = props;
   const [parts, setParts] = useState<string[]>([]);
   const [page, setPage] = useState<{ part: string; page: Page } | null>(null);
   const part = parts.includes(tab.part) ? tab.part : "Columns";
@@ -339,12 +350,8 @@ function Structure(props: ViewProps) {
     <>
       <div className="subbar">
         <Segment names={parts} current={part} pick={(p) => patch({ part: p })} />
-        <span className="sp" />
-        {part === "Indexes" && (
-          <button className="btn" onClick={() => void api.IndexSQL(refOf(conn, tab)).then(query)}><Icon name="plus" />New index</button>
-        )}
       </div>
-      {page ? <Plain key={page.part} page={page.page} system={system} /> : <div className="gridwrap" />}
+      {page ? <Plain key={page.part} page={page.page} system={system} none={`${tab.name} has no ${page.part.toLowerCase()}.`} /> : <div className="gridwrap" />}
       <Foot tab={tab} patch={patch} note={note} left={<QueryButton {...props} />} />
     </>
   );
