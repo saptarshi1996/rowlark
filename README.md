@@ -4,7 +4,7 @@
 
 # Rowlark
 
-**A fast, small desktop database client for PostgreSQL, MySQL and MariaDB.**
+**A fast, small desktop database client.**
 
 [Features](#features) · [Build it](#build-it) · [Development](#development) · [Roadmap](PLAN.md)
 
@@ -14,10 +14,11 @@
 
 </div>
 
-> **Early development.** There are no releases yet, only macOS on Apple Silicon is supported, and editing data on a server is not finished.
+> **Early development.** There are no releases yet, and only macOS on Apple Silicon is supported.
 
 ## Features
 
+- **Databases.** PostgreSQL, MySQL and MariaDB today. More will be added.
 - **Connections** with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
 - **Browsing** by database, schema and object, with quick search (⌘P).
 - **Large tables** load in blocks as you scroll. The server does the filtering; to sort, write `ORDER BY` in the SQL tab.

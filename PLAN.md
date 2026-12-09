@@ -1,6 +1,6 @@
 # Rowlark — Plan
 
-A fast, small, keyboard-first desktop client for PostgreSQL and MySQL/MariaDB.
+A fast, small, keyboard-first desktop database client. PostgreSQL and MySQL/MariaDB come first; more databases will follow.
 
 ## Decisions
 
