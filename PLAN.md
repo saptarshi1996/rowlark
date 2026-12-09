@@ -1,6 +1,6 @@
 # Rowlark — Plan
 
-A fast, small, keyboard-first desktop database client. PostgreSQL and MySQL/MariaDB come first; more databases will follow.
+A fast, small, keyboard-first desktop database client. More databases will follow the first ones, so engine-specific code stays inside its driver.
 
 ## Decisions
 

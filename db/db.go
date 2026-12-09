@@ -1,5 +1,5 @@
-// Package db talks to the databases Rowlark supports: PostgreSQL and
-// MySQL/MariaDB so far, with more to come. It has no UI dependencies.
+// Package db talks to the databases Rowlark supports, one driver each.
+// It has no UI dependencies.
 //
 // Values are kept as the exact text the server sent. Nothing is converted
 // through float64 or reformatted.

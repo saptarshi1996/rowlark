@@ -18,8 +18,7 @@
 
 ## Features
 
-- **Databases.** PostgreSQL, MySQL and MariaDB today. More will be added.
-- **Connections** with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
+- **Connections** to your databases, with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
 - **Browsing** by database, schema and object, with quick search (⌘P).
 - **Large tables** load in blocks as you scroll. The server does the filtering; to sort, write `ORDER BY` in the SQL tab.
 - **Editing cells.** Change values in the grid, review the exact SQL, then commit everything in one transaction. Rows are found by their primary key, and if the server refuses any change, nothing is saved. Tables without a primary key are read-only. There is no UI for adding or deleting rows, or for changing structure: use the SQL tab.

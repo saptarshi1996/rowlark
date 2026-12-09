@@ -1,6 +1,6 @@
 # Rowlark
 
-Fast, small, open-source desktop DB client. PostgreSQL and MySQL/MariaDB so far; more databases will follow, so anything specific to one engine stays inside its driver. Go backend, React + TypeScript UI in the system web view (Wails v3); no bundled browser. Plan and decisions are in `PLAN.md`; read it before making architectural choices.
+Fast, small, open-source desktop DB client. More databases will follow, so anything specific to one engine stays inside its driver. Go backend, React + TypeScript UI in the system web view (Wails v3); no bundled browser. Plan and decisions are in `PLAN.md`; read it before making architectural choices.
 
 ## About the owner
 
