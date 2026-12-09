@@ -37,6 +37,7 @@ Knows JavaScript/TypeScript and Go. Prefer boring, readable code, and comment th
 - After changing `app/`: `scripts/gen-bindings.sh`
 - Unit tests: `go test ./...` (database tests are skipped) and, in `client/`, `npm run coverage` and `npx tsc --noEmit`
 - All tests: `scripts/gen-test-certs.sh && docker compose up -d --wait`, then `ROWLARK_DB_TESTS=1 go test -count=1 -coverprofile=coverage.out ./db ./model ./app`
+- Sample tables on the MySQL and MariaDB test servers, to try the app on: `scripts/seed-test-data.sh`
 - Coverage total: `go tool cover -func=coverage.out | tail -1`
 - Format/lint: `gofmt -w app db model main.go` / `go vet ./...` (needs `client/dist`)
 

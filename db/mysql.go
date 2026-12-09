@@ -315,12 +315,44 @@ func (m *MySQL) Run(ctx context.Context, query string, emit Emit) (summary Summa
 	if err := rows.Close(); err != nil {
 		return summary, mysqlError(err)
 	}
-	// database/sql gives no affected count for Query, so ask the server. It
-	// only knows about the last statement.
+	// database/sql gives no affected count for Query, so ask the server. Both it
+	// and the warnings are only known for the last statement, and what reads
+	// them erases them (ROW_COUNT() after SHOW WARNINGS is -1, and on MySQL a
+	// SELECT clears the warnings). GET DIAGNOSTICS changes neither, so the count
+	// is taken first and read last.
 	if !sawColumns {
-		err = m.conn.QueryRowContext(background, "SELECT GREATEST(ROW_COUNT(), 0)").Scan(&summary.Affected)
+		if _, err := m.conn.ExecContext(background, "GET DIAGNOSTICS @rowlark_rows = ROW_COUNT"); err != nil {
+			return summary, mysqlError(err)
+		}
+	}
+	if err := m.warnings(background, emit); err != nil {
+		return summary, err
+	}
+	if !sawColumns {
+		err = m.conn.QueryRowContext(background, "SELECT GREATEST(@rowlark_rows, 0)").Scan(&summary.Affected)
 	}
 	return summary, mysqlError(err)
+}
+
+// warnings hands over what the server said about the last statement, as it is
+// written, with the error number so it can be looked up.
+func (m *MySQL) warnings(ctx context.Context, emit Emit) error {
+	rows, err := m.conn.QueryContext(ctx, "SHOW WARNINGS")
+	if err != nil {
+		return mysqlError(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var level, code, message string
+		if err := rows.Scan(&level, &code, &message); err != nil {
+			return mysqlError(err)
+		}
+		n := Notice{Severity: strings.ToUpper(level), Message: message + " (" + code + ")"}
+		if err := emit(Event{Notice: &n}); err != nil {
+			return err
+		}
+	}
+	return mysqlError(rows.Err())
 }
 
 // mysqlValue maps the driver's type name and the value's bytes to a Value.

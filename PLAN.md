@@ -49,7 +49,8 @@ Next:
 - [x] Browse real tables: the server filters and counts, and the primary key fixes the order so blocks do not overlap (there is no sorting in the UI: users write `ORDER BY` in the SQL tab); the window reads blocks of 200 with LIMIT/OFFSET and cancels the ones it no longer wants. The filter runs as one statement on its own connection. Jumping far into a huge table is as slow as the server's OFFSET
 - [x] Run SQL on real servers, as typed, with cancel, errors, notices and transaction state. Each database has one session shared by its query tabs, so one query runs in it at a time. Of several result sets the last is shown. The first 100,000 rows (or about 100 MB) are held; the rest are read and dropped, because stopping early would undo something like `DELETE … RETURNING`
 - [x] Connect the rest to the drivers: commit edits by primary key, structure and source (Postgres and MySQL/MariaDB)
-- [ ] MySQL: notices (warnings), column origins, `mysql://` URLs
+- [x] MySQL: notices. `SHOW WARNINGS` is read after the statement, with the affected count taken first through `GET DIAGNOSTICS`, since reading the count erases the warnings. Only the last statement of several is remembered by the server
+- [ ] MySQL: column origins, `mysql://` URLs
 - [ ] Postgres: request TCP keepalive on the server
 - [ ] Re-test against the Rust version's edge cases (not all were ported; see Git history before 2026-12-03)
 - [ ] Export, straight from the driver to the file
