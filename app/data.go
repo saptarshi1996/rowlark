@@ -27,11 +27,10 @@ type Ref struct {
 	Kind   string `json:"kind"`
 }
 
-// Query says which rows of a table are wanted. Sort is a column, or -1.
+// Query says which rows of a table are wanted. There is no sort: the user
+// sorts with ORDER BY in the SQL tab.
 type Query struct {
 	Where  string `json:"where"`
-	Sort   int    `json:"sort"`
-	Desc   bool   `json:"desc"`
 	Offset int    `json:"offset"`
 	Limit  int    `json:"limit"`
 }
@@ -40,18 +39,21 @@ type Column struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Nullable bool   `json:"nullable"`
+	Key      bool   `json:"key"`     // part of the primary key
 	Numeric  bool   `json:"numeric"` // right-aligned
 	Chars    int    `json:"chars"`   // the longest text seen, to size the column
 }
 
 type Cell struct {
-	Text   string `json:"text"`
-	Null   bool   `json:"null"`
-	Edited bool   `json:"edited"`
+	Text    string `json:"text"`
+	Null    bool   `json:"null"`
+	Edited  bool   `json:"edited"`
+	Was     string `json:"was"` // what an edited cell held before
+	WasNull bool   `json:"wasNull"`
 }
 
 type Row struct {
-	ID    int    `json:"id"` // stays the same when sorted or filtered
+	ID    int    `json:"id"` // stays the same when filtered
 	Cells []Cell `json:"cells"`
 }
 
@@ -63,8 +65,10 @@ type Page struct {
 	Total   int      `json:"total"`
 	Unsaved int      `json:"unsaved"`
 	Problem string   `json:"problem"` // why the filter was not applied, or nothing was read
-	// Whether cells can be changed. Server tables cannot be, yet.
-	Editable bool `json:"editable"`
+	// Whether cells can be changed: tables, and on a server only those with a
+	// primary key, which says why when it is missing.
+	Editable bool   `json:"editable"`
+	ReadOnly string `json:"readOnly"`
 }
 
 func key(r Ref) string { return r.Conn + "\x00" + r.DB + "\x00" + r.Schema + "\x00" + r.Name }
@@ -76,11 +80,9 @@ type held struct {
 	unsaved int // -1 until counted again
 }
 
-// view is the order of the rows for one filter and sort.
+// view is which rows pass one filter.
 type view struct {
 	where string
-	sort  int
-	desc  bool
 	ids   []int // positions in Rows; nil is every row as it is
 	err   error
 }
@@ -88,12 +90,12 @@ type view struct {
 // order works the rows out once and keeps them for the blocks that follow.
 // Staged edits do not move rows: they stay put until Commit or Discard.
 func (h *held) order(q Query) *view {
-	if v := h.view; v != nil && v.where == q.Where && v.sort == q.Sort && v.desc == q.Desc {
+	if v := h.view; v != nil && v.where == q.Where {
 		return v
 	}
-	v := &view{where: q.Where, sort: q.Sort, desc: q.Desc}
-	if strings.TrimSpace(q.Where) != "" || q.Sort >= 0 {
-		v.ids, v.err = h.View(q.Where, q.Sort, q.Desc)
+	v := &view{where: q.Where}
+	if strings.TrimSpace(q.Where) != "" {
+		v.ids, v.err = h.View(q.Where)
 	}
 	h.view = v
 	return v
@@ -145,7 +147,11 @@ func cut(s string) string {
 func cellOf(r *model.Row, c int) Cell {
 	v := r.Get(c)
 	_, edited := r.Edits[c]
-	return Cell{Text: v.Text, Null: v.Null, Edited: edited}
+	cell := Cell{Text: v.Text, Null: v.Null, Edited: edited}
+	if edited {
+		cell.Was, cell.WasNull = r.Values[c].Text, r.Values[c].Null
+	}
+	return cell
 }
 
 // page turns the rows from offset into what the window draws. ids says which
@@ -183,8 +189,8 @@ func page(t *model.Table, ids []int, offset, limit, unsaved int) Page {
 	return p
 }
 
-// A real table must never be shown made-up rows. These say what is missing.
-var errNotYet = errors.New("editing rows on a server is not connected yet")
+// A real table must never be shown made-up rows.
+var errNotSample = errors.New("this is only for sample data")
 
 func notYet() Page {
 	p := noRows()
@@ -192,7 +198,7 @@ func notYet() Page {
 	return p
 }
 
-// Rows is a block of a table, filtered and sorted.
+// Rows is a block of a table, filtered.
 func (s *Service) Rows(ctx context.Context, r Ref, q Query) Page {
 	if !s.sample() {
 		return s.read(ctx, r, q)
@@ -203,6 +209,9 @@ func (s *Service) Rows(ctx context.Context, r Ref, q Query) Page {
 	v := t.order(q)
 	p := page(t.Table, v.ids, q.Offset, q.Limit, t.Pending())
 	p.Editable = r.Kind == string(model.Tables)
+	if p.Editable && len(p.Columns) > 0 {
+		p.Columns[0].Key = true // the sample's first column is its key
+	}
 	if v.err != nil {
 		p.Problem = v.err.Error()
 	}
@@ -211,7 +220,7 @@ func (s *Service) Rows(ctx context.Context, r Ref, q Query) Page {
 
 func (s *Service) cell(r Ref, id, col int) (*held, *model.Row, error) {
 	if !s.sample() {
-		return nil, nil, errNotYet
+		return nil, nil, errNotSample
 	}
 	t := s.table(r)
 	if id < 0 || id >= len(t.Rows) || col < 0 || col >= len(t.Columns) {
@@ -236,6 +245,9 @@ func (s *Service) Value(r Ref, id, col int) (Cell, error) {
 
 // Edit stages a new value for a cell. Only tables can be edited.
 func (s *Service) Edit(r Ref, id, col int, text string, null bool) error {
+	if !s.sample() {
+		return s.serverEdit(r, id, col, text, null)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.Kind != string(model.Tables) {
@@ -256,27 +268,15 @@ func (s *Service) Edit(r Ref, id, col int, text string, null bool) error {
 	return nil
 }
 
+// Discard drops the staged edits of a table.
 func (s *Service) Discard(r Ref) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.sample() {
+		delete(s.staged, key(r))
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.table(r).Discard()
-}
-
-// Commit accepts the staged edits and says how many there were. Nothing is sent
-// to a database yet.
-func (s *Service) Commit(r Ref) int {
-	if !s.sample() {
-		return 0
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	t := s.table(r)
-	n := t.Pending()
-	t.Apply()
-	return n
 }
 
 func (s *Service) dialect(conn string) model.Dialect {

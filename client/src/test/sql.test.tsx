@@ -18,7 +18,7 @@ const runKey = () => fireEvent.keyDown(window, { key: "Enter", metaKey: true });
 
 const done = (over: Partial<Result> = {}): Result => ({
   id: 1, ran: false, failed: false, status: "Done · 5 ms", notices: [], transaction: "",
-  page: { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem: "", editable: false },
+  page: { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem: "", editable: false, readOnly: "" },
   ...over,
 });
 

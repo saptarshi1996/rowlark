@@ -1,12 +1,12 @@
 // What an object tab shows: data, structure or source. Row data is edited in
 // the grid; everything else is changed by writing SQL.
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { message } from "./ConnectionDialog";
 import { Grid } from "./Grid";
 import { useRows } from "./rows";
 import { hasRows, refOf, type Tab, type View } from "./state";
-import type { Api, Page, Row, Source, System } from "./types";
-import { Icon, Nothing, plural, Segment } from "./ui";
+import { Dialog, Icon, Nothing, plural, Segment } from "./ui";
+import type { Api, CommitResult, Page, Review, Row, Source, System } from "./types";
 
 export interface Note {
   text: string;
@@ -59,11 +59,17 @@ export function ObjectView(props: ViewProps) {
 }
 
 function Data(props: ViewProps) {
-  const { api, system, conn, tab, patch, note, say, toast } = props;
+  const { api, system, conn, tab, patch, query, note, say, toast } = props;
   const ref = refOf(conn, tab);
   const [version, setVersion] = useState(0);
-  const { page, rowAt, need, count, total, seen, counting, loading, error } = useRows(api, ref, { where: tab.where, sort: tab.sort, desc: tab.desc }, version);
+  const { page, rowAt, need, count, total, seen, counting, loading, error } = useRows(api, ref, { where: tab.where }, version);
   const [menu, setMenu] = useState<{ row: Row; col: number; x: number; y: number; edit: () => void } | null>(null);
+  const [refused, setRefused] = useState<CommitResult | null>(null); // the last Commit the server turned down
+  const [asking, setAsking] = useState(false); // sure about discarding?
+  const [looking, setLooking] = useState<{ row: Row; col: number; text: string; null: boolean } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const edited = useRef<{ id: number; col: number }[]>([]); // for ⌘Z
   const reload = () => setVersion((v) => v + 1);
   const failed = (e: unknown) => say({ text: message(e), bad: true });
   const editable = !!page?.editable;
@@ -75,14 +81,34 @@ function Data(props: ViewProps) {
     if (!page) return;
     if (page.unsaved !== tab.unsaved) patch({ unsaved: page.unsaved });
     if (page.problem && !unreadable(page)) say({ text: page.problem, bad: true });
+    if (!page.unsaved) setRefused(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
+  // The review follows what is shown while it is open.
+  useEffect(() => {
+    if (!reviewing) return;
+    let stale = false;
+    void api.Review(ref, tab.where).then((r) => { if (!stale) setReview(r); }, (e: unknown) => { if (!stale) say({ text: message(e), bad: true }); });
+    return () => { stale = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewing, page, tab.where]);
+
   function commit() {
-    void api.Commit(ref).then((n) => {
-      if (n) toast(`${plural(n, "change")} committed to sample data`);
+    void api.Commit(ref).then((r) => {
+      if (r.failed) return setRefused(r);
+      setRefused(null);
+      edited.current = [];
+      if (r.done) toast(server ? `${plural(r.done, "change")} saved` : `${plural(r.done, "change")} committed to sample data`);
       reload();
     }, failed);
+  }
+
+  function discard() {
+    setAsking(false);
+    edited.current = [];
+    setRefused(null);
+    void api.Discard(ref).then(reload, failed);
   }
 
   useEffect(() => {
@@ -101,15 +127,21 @@ function Data(props: ViewProps) {
   const copyCell = (row: Row, col: number) => void api.Value(ref, row.id, col).then((v) => copy(v.null ? "NULL" : v.text), failed);
   const edit = (row: Row, col: number, text: string, isNull: boolean) => {
     say({ text: "" });
-    void api.Edit(ref, row.id, col, text, isNull).then(reload, failed);
+    void api.Edit(ref, row.id, col, text, isNull).then(() => {
+      edited.current.push({ id: row.id, col });
+      reload();
+    }, failed);
   };
-
-  function sort(col: number) {
-    // Click cycles ascending, descending, unsorted.
-    if (tab.sort !== col) patch({ sort: col, desc: false });
-    else if (!tab.desc) patch({ desc: true });
-    else patch({ sort: -1, desc: false });
-  }
+  const revert = (id: number, col: number) => {
+    edited.current = edited.current.filter((e) => e.id !== id || e.col !== col); // ⌘Z has nothing to undo there
+    void api.Revert(ref, id, col).then(reload, failed);
+  };
+  const undo = () => {
+    const last = edited.current.pop();
+    if (last) revert(last.id, last.col);
+  };
+  const look = (row: Row, col: number) => void api.Value(ref, row.id, col).then((v) => setLooking({ row, col, text: v.text, null: v.null }), failed);
+  const filterBy = (row: Row, col: number) => void api.FilterFor(ref, row.id, col).then((where) => { say({ text: "" }); patch({ where }); }, failed);
 
   let rows = "";
   if (server) {
@@ -119,36 +151,41 @@ function Data(props: ViewProps) {
     rows = count ? `1–${count} of ${page.total} rows` : `0 of ${page.total} rows`;
   }
   const missing = unreadable(page);
-  // Hiding the bar also clears the filter, so rows are never hidden unseen.
-  const filter = (filtering: boolean) => { say({ text: "" }); patch({ filtering, where: "" }); };
+  const clear = () => { say({ text: "" }); patch({ where: "" }); };
   const empty = tab.where ? (
     <Nothing title="No rows">
       <p>No rows match the filter.</p>
-      <button className="btn" onClick={() => filter(false)}>Clear filter</button>
+      <button className="btn" onClick={clear}>Clear filter</button>
     </Nothing>
   ) : (
     <Nothing title="No rows"><p>{tab.kind === "Tables" ? "This table is empty." : "This view returns no rows."}</p></Nothing>
   );
+  const flag = refused && refused.row >= 0 && refused.col >= 0 ? { row: refused.row, col: refused.col } : undefined;
+  const unsaved = page?.unsaved ?? 0;
   return (
     <>
-      {tab.filtering && (
+      <Filter where={tab.where} clear={clear}
         // Applying the same filter again reads again.
-        <Filter where={tab.where} apply={(where) => { say({ text: "" }); if (where === tab.where) reload(); else patch({ where }); }} />
+        apply={(where) => { say({ text: "" }); if (where === tab.where) reload(); else patch({ where }); }} />
+      {refused && (
+        <div className="refused" role="alert">
+          <strong>Nothing was saved.</strong> <span>{refused.message}</span>
+          <span className="sp" />
+          <button className="btn quiet" onClick={() => setRefused(null)}>Dismiss</button>
+        </div>
       )}
       {missing ? (
         <Nothing title="Couldn’t read the rows">
           <p>{missing}</p>
           <span>
             <button className="btn" onClick={reload}>Try again</button>
-            {tab.sort >= 0 && <button className="btn" onClick={() => patch({ sort: -1, desc: false })}>Remove sort</button>}
           </span>
         </Nothing>
       ) : page ? (
         <Grid numbered columns={page.columns} count={count} rowAt={rowAt} need={need}
-          reset={JSON.stringify([tab.where, tab.sort, tab.desc])} empty={empty}
-          sort={{ col: tab.sort, desc: tab.desc }} onSort={sort}
+          reset={tab.where} empty={empty} flag={flag}
           edit={editable ? { value: (row, col) => api.Value(ref, row.id, col), save: (row, col, text) => edit(row, col, text, false) } : undefined}
-          onCopy={copyCell}
+          onCopy={copyCell} onView={look} onUndo={editable ? undo : undefined}
           onMenu={(row, col, x, y, start) => setMenu({ row, col, x, y, edit: start })} />
       ) : <div className="gridwrap" />}
       {menu && page && (
@@ -156,37 +193,104 @@ function Data(props: ViewProps) {
         <ContextMenu x={menu.x} y={menu.y} close={() => setMenu(null)} items={[
           { label: "Edit cell", off: !editable, run: menu.edit },
           { label: "Set to NULL", off: !editable || !page.columns[menu.col].nullable, run: () => edit(menu.row, menu.col, "", true) },
+          { label: "Revert cell", off: !rowAt(menu.row.id)?.cells[menu.col]?.edited, run: () => revert(menu.row.id, menu.col) },
+          { label: "View value", run: () => look(menu.row, menu.col) },
+          { label: "Filter by this value", run: () => filterBy(menu.row, menu.col) },
           { label: "Copy value", run: () => copyCell(menu.row, menu.col) },
           { label: "Copy row as INSERT", run: () => void api.InsertSQL(ref, menu.row.id).then(copy, failed) },
         ]} />
       )}
-      <Foot tab={tab} patch={patch} note={error ? { text: error, bad: true } : note} left={<QueryButton {...props} />}>
-        {!!page?.unsaved && (
+      {looking && (
+        <Viewer cell={looking} column={page?.columns[looking.col].name ?? ""} editable={editable}
+          close={() => setLooking(null)} copy={copy}
+          stage={(text) => { setLooking(null); edit(looking.row, looking.col, text, false); }} />
+      )}
+      {asking && (
+        <Dialog small title="Discard changes?" foot={
           <>
-            <span className="pend">{page.unsaved} unsaved</span>
-            <button className="btn quiet" onClick={() => void api.Discard(ref).then(reload, failed)}>Discard</button>
+            <span className="sp" />
+            <button className="btn" autoFocus onClick={() => setAsking(false)}>Cancel</button>
+            <button className="btn danger" onClick={discard}>Discard</button>
+          </>
+        }>
+          <p className="note">{plural(unsaved, "unsaved change")} will be thrown away. Nothing has been sent to the database.</p>
+        </Dialog>
+      )}
+      {reviewing && review && (
+        <div className="review">
+          <div className="rh"><strong>{review.title}</strong><span className="sp" /></div>
+          <pre className="sql selectable">{review.sql}</pre>
+          <div className="rf">
+            <span className="note">{review.note}</span>
+            <span className="sp" />
+            <button className="btn" onClick={() => copy(review.sql)}>Copy</button>
+            <button className="btn" onClick={() => { setReviewing(false); query(review.sql); }}>Open in SQL tab</button>
+            <button className="btn quiet" onClick={() => setReviewing(false)}>Close</button>
+          </div>
+        </div>
+      )}
+      <Foot tab={tab} patch={patch} note={error ? { text: error, bad: true } : page && !editable && page.readOnly && tab.kind === "Tables" ? { text: `Read-only: ${page.readOnly}.` } : note} left={<QueryButton {...props} />}>
+        {!!unsaved && (
+          <>
+            <span className="pend">{unsaved} unsaved</span>
+            <button className="btn quiet" onClick={() => (unsaved >= 2 ? setAsking(true) : discard())}>Discard</button>
             <button className="btn primary" onClick={commit}>Commit<kbd>⌘S</kbd></button>
           </>
         )}
         {loading && <span>Loading…</span>}
         {rows && <span>{rows}</span>}
-        <button className="btn" aria-pressed={tab.filtering} onClick={() => filter(!tab.filtering)}>
-          <Icon name="filter" />Filter
-        </button>
+        <button className="btn" aria-pressed={reviewing} onClick={() => setReviewing(!reviewing)}>Review SQL</button>
       </Foot>
     </>
   );
 }
 
-function Filter({ where, apply }: { where: string; apply: (where: string) => void }) {
+/** Always there: rows are never hidden without it showing. */
+function Filter({ where, apply, clear }: { where: string; apply: (where: string) => void; clear: () => void }) {
   const [text, setText] = useState(where);
+  const box = useRef<HTMLInputElement>(null);
+  // A filter set from elsewhere, such as "Filter by this value", shows here.
+  useEffect(() => setText(where), [where]);
+  useEffect(() => {
+    const find = (e: KeyboardEvent) => {
+      if (!(e.metaKey && e.key === "f")) return;
+      e.preventDefault();
+      box.current?.focus();
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, []);
   return (
-    <form className="filter" onSubmit={(e) => { e.preventDefault(); apply(text); }}>
-      <label htmlFor="where">WHERE</label>
-      <input id="where" className="in" autoFocus spellCheck={false} autoCapitalize="off" autoCorrect="off"
-        placeholder="plan <> 'free' AND balance > 100" value={text} onChange={(e) => setText(e.target.value)} />
-      <button className="btn primary">Apply</button>
+    <form className="filter" role="search" onSubmit={(e) => { e.preventDefault(); apply(text.trim()); }}>
+      <div className="wherebox">
+        <label htmlFor="where">WHERE</label>
+        <input id="where" ref={box} className="in" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          placeholder="plan <> 'free' AND balance > 100" value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") { setText(""); clear(); } }} />
+        {(text || where) && <button type="button" className="x" aria-label="Clear WHERE" onClick={() => { setText(""); clear(); }}>×</button>}
+      </div>
+      <button className="btn">Apply</button>
     </form>
+  );
+}
+
+/** The whole of one value, for reading, and for changing when the table allows. */
+function Viewer({ cell, column, editable, close, copy, stage }: {
+  cell: { text: string; null: boolean }; column: string; editable: boolean;
+  close: () => void; copy: (text: string) => void; stage: (text: string) => void;
+}) {
+  const [text, setText] = useState(cell.null ? "" : cell.text);
+  return (
+    <Dialog title={column} note={cell.null ? "NULL" : undefined} foot={
+      <>
+        <button className="btn" onClick={() => copy(cell.null ? "NULL" : cell.text)}>Copy</button>
+        <span className="sp" />
+        <button className="btn" autoFocus onClick={close}>Close</button>
+        {editable && <button className="btn primary" disabled={text === (cell.null ? "" : cell.text)} onClick={() => stage(text)}>Stage change</button>}
+      </>
+    }>
+      <textarea className="view" aria-label={`Value of ${column}`} readOnly={!editable} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+    </Dialog>
   );
 }
 

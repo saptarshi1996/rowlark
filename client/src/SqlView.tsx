@@ -1,18 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { message } from "./ConnectionDialog";
 import { Grid } from "./Grid";
+import { highlight } from "./highlight";
 import { useBlocks } from "./rows";
 import type { ViewProps } from "./ObjectView";
 import type { Result, Row } from "./types";
 import { Icon, Nothing } from "./ui";
 
-export function SqlView({ api, system, conn, tab, patch, note, say, toast, confirm }: ViewProps & {
+export const COPIED_MS = 1500;
+
+export function SqlView({ api, system, conn, tab, patch, note, say, confirm }: ViewProps & {
   confirm: (why: string, sql: string, run: () => void) => void;
 }) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const numbers = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState(false); // is part of the query selected?
+  const paint = useRef<HTMLElement>(null);
   const failed = (e: unknown) => say({ text: message(e), bad: true });
+  const [copied, setCopied] = useState(false); // the button says so for a moment
+  const reset = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(reset.current), []);
 
   // The tab remembers that it is running, so that it still knows after another
   // tab has been shown.
@@ -36,13 +42,17 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
 
   function copy() {
     const part = selection();
-    void system.copy(part || tab.sql).then(() => toast(part ? "Selection copied" : "Query copied"), failed);
+    void system.copy(part || tab.sql).then(() => {
+      setCopied(true);
+      clearTimeout(reset.current);
+      reset.current = setTimeout(() => setCopied(false), COPIED_MS);
+    }, failed);
   }
 
-  // Runs the selection if there is one, otherwise the whole editor.
+  // Always runs the whole editor.
   function run() {
     if (tab.running) return;
-    const sql = selection() || editor.current!.value;
+    const sql = editor.current!.value;
     say({ text: "" });
     void api.Warning(sql).then((why) => {
       // A prompt only: Confirm always runs it and the server decides.
@@ -56,6 +66,10 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
       if (e.metaKey && e.key === "Enter") {
         e.preventDefault();
         run();
+      } else if (e.metaKey && e.key === "c" && document.activeElement === editor.current && tab.sql) {
+        // The same as the button: the selection, or the whole query.
+        e.preventDefault();
+        copy();
       }
     };
     window.addEventListener("keydown", key);
@@ -69,9 +83,22 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
           <div ref={numbers}>{tab.sql.split("\n").map((_, i) => i + 1).join("\n")}</div>
         </div>
         {/* No wrapping: each number has to stay beside its line. */}
-        <textarea ref={editor} aria-label="SQL" wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoFocus
-          value={tab.sql} onChange={(e) => patch({ sql: e.target.value })} onSelect={() => setPicked(!!selection())}
-          onScroll={(e) => (numbers.current!.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`)} />
+        <div className="code">
+          {/* The coloured copy sits under the textarea, whose own text is see-through. */}
+          <pre className="paint" aria-hidden="true">
+            <code ref={paint}>
+              {highlight(tab.sql).map((t, i) => <span key={i} className={`t-${t.kind}`}>{t.text}</span>)}
+              {"\n "}
+            </code>
+          </pre>
+          <textarea ref={editor} aria-label="SQL" wrap="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" autoFocus
+            value={tab.sql} onChange={(e) => patch({ sql: e.target.value })}
+            onScroll={(e) => {
+              const { scrollTop, scrollLeft } = e.currentTarget;
+              numbers.current!.style.transform = `translateY(${-scrollTop}px)`;
+              paint.current!.style.transform = `translate(${-scrollLeft}px, ${-scrollTop}px)`;
+            }} />
+        </div>
       </div>
       {!!tab.result?.notices.length && (
         <div className="notices" role="log">
@@ -97,12 +124,12 @@ export function SqlView({ api, system, conn, tab, patch, note, say, toast, confi
         <span>{tab.result?.ran ? tab.result.status : ""}</span>
         <span className={note.bad ? "message bad" : "message"} role="status">{note.text}</span>
         <span className="sp" />
-        {/* Keeping the focus in the editor keeps the selection highlighted. */}
-        <button className="btn quiet" disabled={!tab.sql} onMouseDown={(e) => e.preventDefault()} onClick={copy}>Copy</button>
+        {/* Keeping the focus in the editor keeps the selection highlighted for Copy. */}
+        <button className="btn quiet" disabled={!tab.sql} onMouseDown={(e) => e.preventDefault()} onClick={copy}>{copied ? "Copied" : "Copy"}<kbd>⌘C</kbd></button>
         {tab.running ? (
           <button className="btn" onClick={() => void api.Stop(conn, tab.id).catch(failed)}>Cancel</button>
         ) : (
-          <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={run}>{picked ? "Run selection" : "Run"}<kbd>⌘↵</kbd></button>
+          <button className="btn primary" onMouseDown={(e) => e.preventDefault()} onClick={run}>Run<kbd>⌘↵</kbd></button>
         )}
       </div>
     </>

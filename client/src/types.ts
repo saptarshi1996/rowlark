@@ -11,6 +11,8 @@ export type Api = {
   [K in keyof typeof Service]: (...args: Parameters<(typeof Service)[K]>) => Promise<Strict<Awaited<ReturnType<(typeof Service)[K]>>>>;
 };
 
+export type CommitResult = Strict<Go.CommitResult>;
+export type Review = Strict<Go.Review>;
 export type Column = Strict<Go.Column>;
 export type Connection = Strict<Go.Connection>;
 export type Database = Strict<Go.Database>;

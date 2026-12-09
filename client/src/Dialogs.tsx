@@ -47,6 +47,8 @@ export function ConfirmSQL({ why, sql, cancel, confirm }: { why: string; sql: st
 export const shortcutList = [
   ["Search", "⌘P"], ["New connection", "⌘N"], ["Open a recent connection", "⌘1 – ⌘9"],
   ["Connections", "⌘⇧O"], ["New query", "⌘T"], ["Run query", "⌘↵"], ["Commit changes", "⌘S"],
+  ["Move between cells", "← ↑ ↓ →"], ["Edit the cell", "↵ or F2"], ["Save and go to the next cell", "Tab"],
+  ["See the full value", "Space"], ["Undo the last edit", "⌘Z"],
 ];
 
 export function Shortcuts({ close }: { close: () => void }) {

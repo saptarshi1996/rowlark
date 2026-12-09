@@ -145,7 +145,18 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .editor { height: 220px; flex: none; display: flex; border-bottom: 1px solid var(--line); background: var(--field); font: 14px/1.7 var(--mono); }
 .linenos { flex: none; min-width: 48px; overflow: hidden; padding: 14px 0; text-align: right; color: var(--faint); border-right: 1px solid var(--rowline); }
 .linenos div { padding: 0 12px; white-space: pre; }
-.editor textarea { flex: 1; min-width: 0; border: 0; background: none; padding: 14px; resize: none; font: inherit; white-space: pre; outline: 0 !important; }
+.code { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+/* The textarea and its coloured copy must lay text out identically. */
+.editor textarea, .editor .paint { position: absolute; inset: 0; margin: 0; border: 0; padding: 14px; font: inherit; white-space: pre; tab-size: 4; }
+.editor textarea { width: 100%; height: 100%; resize: none; outline: 0 !important; background: none; color: transparent; caret-color: var(--text); }
+.editor textarea::selection { background: rgba(110, 168, 254, 0.35); color: transparent; }
+.editor .paint { pointer-events: none; color: var(--text); overflow: hidden; }
+.editor .paint code { display: block; font: inherit; width: max-content; min-width: 100%; }
+.t-keyword { color: var(--accent); }
+.t-string { color: var(--ok); }
+.t-number { color: var(--warn); }
+.t-comment { color: var(--faint); font-style: italic; }
+.t-name { color: var(--text2); }
 .subbar { display: flex; flex: none; align-items: center; gap: 8px; height: 47px; padding: 0 8px; background: var(--side); border-bottom: 1px solid var(--line); }
 .src, .sql { font: 14px/1.7 var(--mono); background: var(--field); overflow: auto; margin: 0; }
 .src { flex: 1; min-height: 0; padding: 14px 18px; }
@@ -173,7 +184,12 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .gridwrap tbody tr.sel td { background: var(--sel); }
 .gridwrap td.null { color: var(--faint); font-style: italic; }
 .gridwrap td.cur { box-shadow: inset 0 0 0 2px var(--accent); }
-.gridwrap tbody tr td.gut { padding: 0 6px 0 16px; text-align: right; color: var(--faint); background: transparent; font-size: 0.86em; }
+/* The row numbers stay put while the columns scroll sideways, so a row can always be told apart. They need a colour of their own, or the cells scrolling under them would show through. */
+.gridwrap td.gut, .gridwrap th.gut { position: sticky; left: 0; border-right: 1px solid var(--rowline); }
+.gridwrap th.gut { z-index: 2; }
+.gridwrap tbody tr td.gut { z-index: 1; padding: 0 6px 0 16px; text-align: right; color: var(--faint); background: var(--bg); font-size: 0.86em; }
+.gridwrap tbody tr:hover td.gut { background: var(--side); }
+.gridwrap tbody tr.sel td.gut { background: var(--sel); }
 .gridwrap tbody tr td.edited { background: #3d3120; color: var(--warn); }
 /* The editor is the cell itself: one outline, and the text does not move. */
 .gridwrap td.cur { position: relative; }
@@ -223,3 +239,19 @@ kbd { font: 0.85em var(--ui); color: var(--muted); }
 .toast, .error { position: fixed; right: 14px; bottom: 60px; z-index: 10; display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: var(--raised); border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 8px 24px #0008; }
 .toast::before { content: "✓"; color: var(--ok); font-weight: 700; }
 .error { max-width: 480px; border-color: var(--bad); overflow-wrap: anywhere; }
+/* The filter bar is always there; WHERE sits inside the box. */
+.wherebox { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
+.wherebox label { position: absolute; left: 10px; pointer-events: none; }
+.wherebox .in { padding-left: 64px; padding-right: 30px; }
+.wherebox .x { position: absolute; right: 6px; padding: 0 6px; color: var(--faint); border-radius: 5px; }
+.wherebox .x:hover { background: var(--raised); color: var(--text); }
+/* A commit the server turned down. */
+.refused { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #3a1d1f; border-bottom: 1px solid var(--bad); color: var(--text); user-select: text; -webkit-user-select: text; }
+.refused strong { color: var(--bad); }
+.gridwrap td.bad { box-shadow: inset 0 0 0 2px var(--bad); }
+.gridwrap th b svg { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; fill: none; stroke: var(--warn); stroke-width: 1.5; }
+/* Review SQL: only when asked for. */
+.review { flex: none; max-height: 40%; display: flex; flex-direction: column; background: var(--side); border-top: 1px solid var(--line); }
+.review .rh, .review .rf { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.review .sql { flex: 1; min-height: 0; padding: 10px 14px; }
+textarea.view { width: 100%; min-height: 220px; resize: vertical; padding: 10px; background: var(--field); border: 1px solid var(--line); border-radius: 7px; font: 14px/1.6 var(--mono); }

@@ -14,7 +14,7 @@ const recent = () => screen.getByRole("region", { name: "Recent connections" });
 const sidebar = () => screen.getByRole("navigation", { name: "Objects" });
 const item = (name: string) => within(sidebar()).getByText(name).closest("button")!;
 const problem = "Reading rows from a server is not connected yet.";
-const nothing: Page = { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem, editable: false };
+const nothing: Page = { columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem, editable: false, readOnly: "" };
 
 async function app(change: (f: ReturnType<typeof fake>) => void = () => {}) {
   const f = fake();

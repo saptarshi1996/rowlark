@@ -109,6 +109,12 @@ type Driver interface {
 	// ReadRows and CountRows look into one table. Cancelling ctx stops them.
 	ReadRows(ctx context.Context, q TableQuery) (Block, error)
 	CountRows(ctx context.Context, q TableQuery) (int64, error)
+	// ApplyEdits changes cells in one transaction: all of them, or none.
+	ApplyEdits(ctx context.Context, q EditQuery) error
+	// ReadSQL and EditSQL are the statements ReadRows and ApplyEdits send, with
+	// the values written in, for the user to look at.
+	ReadSQL(ctx context.Context, q TableQuery) (string, error)
+	EditSQL(ctx context.Context, q EditQuery) ([]string, error)
 	Close() error
 }
 

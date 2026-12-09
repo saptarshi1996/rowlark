@@ -17,8 +17,8 @@ import (
 var condition = regexp.MustCompile(`(?i)^\s*(\w+)\s*(<>|!=|>=|<=|=|>|<)\s*(.+?)\s*$`)
 var and = regexp.MustCompile(`(?i)\s+and\s+`)
 
-// sortKey is a cell read once, so that sorting a large table does not parse the
-// same text again at every comparison.
+// sortKey is a cell read once, so that a filter over a large table does not
+// parse the same text again at every comparison.
 type sortKey struct {
 	text   string
 	near   float64 // the nearest float, only to settle most comparisons quickly
@@ -56,9 +56,9 @@ func (a sortKey) compare(b sortKey) int {
 
 func compare(a, b string) int { return keyOf(a).compare(keyOf(b)) }
 
-// View returns the positions in t.Rows of the rows to display, filtered then
-// sorted. sortCol < 0 means unsorted. A filter it cannot read keeps every row.
-func (t *Table) View(where string, sortCol int, desc bool) ([]int, error) {
+// View returns the positions in t.Rows of the rows to display, filtered. A
+// filter it cannot read keeps every row.
+func (t *Table) View(where string) ([]int, error) {
 	type test struct {
 		col     int
 		op, val string
@@ -89,19 +89,6 @@ func (t *Table) View(where string, sortCol int, desc bool) ([]int, error) {
 		if keep || r.New {
 			out = append(out, i)
 		}
-	}
-	if sortCol >= 0 && sortCol < len(t.Columns) {
-		keys := make([]sortKey, len(t.Rows))
-		for _, i := range out {
-			keys[i] = keyOf(t.Rows[i].Get(sortCol).Text)
-		}
-		slices.SortStableFunc(out, func(a, b int) int {
-			n := keys[a].compare(keys[b])
-			if desc {
-				return -n
-			}
-			return n
-		})
 	}
 	return out, nil
 }

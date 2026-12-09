@@ -24,6 +24,19 @@ describe("grid", () => {
   });
 });
 
+describe("row numbers", () => {
+  it("stay in view while the columns scroll sideways", () => {
+    expect(css).toMatch(/^\.gridwrap td\.gut, \.gridwrap th\.gut \{[^}]*position: sticky;[^}]*left: 0;/m);
+  });
+
+  it("cover the cells that scroll under them, in every row state", () => {
+    const gut = css.split("\n").find((l) => l.startsWith(".gridwrap tbody tr td.gut {"))!;
+    expect(gut).not.toContain("transparent");
+    expect(css).toMatch(/tr:hover td\.gut \{[^}]*background/);
+    expect(css).toMatch(/tr\.sel td\.gut \{[^}]*background/);
+  });
+});
+
 describe("memory", () => {
   // Without a layer of its own, WebKit used twice the memory while a large
   // table was scrolled (measured 2026-12-09: 400 MB against 217 MB).

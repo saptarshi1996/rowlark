@@ -16,6 +16,7 @@ const shapes = {
   list: <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1" />,
   keys: <><rect x="1.5" y="4" width="13" height="8" rx="1.5" /><path d="M4 6.5h.1M8 6.5h.1M12 6.5h.1M5 9.5h6" /></>,
   code: <path d="M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5" />,
+  key: <><circle cx="5" cy="8" r="2.5" /><path d="M7.5 8H14M12 8v2.5M14.5 8v2" /></>,
 };
 
 export const Icon = ({ name }: { name: keyof typeof shapes }) => (

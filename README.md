@@ -20,7 +20,7 @@
 
 - **Connections** with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
 - **Browsing** by database, schema and object, with quick search (⌘P).
-- **Large tables** load in blocks as you scroll. The server does the filtering and sorting.
+- **Large tables** load in blocks as you scroll. The server does the filtering; to sort, write `ORDER BY` in the SQL tab.
 - **SQL** runs exactly as you typed it, with cancel, server errors, notices and transaction state.
 - **Values as stored.** Big integers, decimals, JSON and timestamps are shown as the server wrote them.
 - **A prompt before `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`.** Permissions stay the database's job.
@@ -38,7 +38,7 @@ Version 0.1.0 on an Apple M1 with macOS 27.2, measured with `scripts/measure.sh`
 
 ### Not yet
 
-Saving cell edits, structure and source views, and export. Their screens can be tried on made-up data with `ROWLARK_SAMPLE=1`.
+Structure and source views, and export. Their screens can be tried on made-up data with `ROWLARK_SAMPLE=1`.
 
 ## Build it
 

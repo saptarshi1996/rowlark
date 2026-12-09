@@ -5,7 +5,7 @@ import type { Api, Column, Connection, Database, Page, Query, Ref, Result, Row, 
 export const LONG = "acme-corporation-eu-central-1-production-read-replica-for-finance-reporting";
 export const NASTY = '<img src=x onerror="window.hacked=1">';
 
-const column = (name: string, nullable = false, numeric = false): Column => ({ name, type: numeric ? "bigint" : "text", nullable, numeric, chars: 10 });
+const column = (name: string, nullable = false, numeric = false): Column => ({ name, type: numeric ? "bigint" : "text", nullable, key: name === "id", numeric, chars: 10 });
 export const columns = [column("id", false, true), column("name", true), column("plan")];
 
 const folder = (kind: string, ...names: string[]) => ({ kind, objects: names.map((name) => ({ name, estimate: kind === "Tables" ? "200" : "" })) });
@@ -30,24 +30,24 @@ export function fake(rows = 5) {
   let recent = ["local-postgres", "local-mysql8"];
   const data = Array.from({ length: rows }, (_, i): Row => ({
     id: i,
-    cells: [String(i + 1), i === 1 ? "" : i === 2 ? NASTY : `person ${i}`, "pro"].map((text, c) => ({ text, null: i === 1 && c === 1, edited: false })),
+    cells: [String(i + 1), i === 1 ? "" : i === 2 ? NASTY : `person ${i}`, "pro"].map((text, c) => ({ text, null: i === 1 && c === 1, edited: false, was: "", wasNull: false })),
   }));
   const results = new Map<number, Row[]>();
   let runs = 0;
   const edits = new Map<string, { text: string; null: boolean }>();
   const pageOf = (list: Row[], offset = 0, limit = list.length, cols = columns): Page => ({
-    columns: cols, matched: list.length, total: rows, unsaved: edits.size, problem: "", editable: true,
+    columns: cols, matched: list.length, total: rows, unsaved: edits.size, problem: "", editable: true, readOnly: "",
     rows: list.slice(offset, offset + limit).map((r) => ({
       id: r.id,
       cells: r.cells.map((c, i) => {
         const e = edits.get(`${r.id}.${i}`);
-        return e ? { ...e, edited: true } : c;
+        return e ? { ...e, edited: true, was: c.text, wasNull: c.null } : c;
       }),
     })),
   });
   const text = (names: string[], ...values: string[][]): Page => ({
-    columns: names.map((n) => column(n)), matched: values.length, total: values.length, unsaved: 0, problem: "", editable: false,
-    rows: values.map((v, id) => ({ id, cells: v.map((t) => ({ text: t, null: false, edited: false })) })),
+    columns: names.map((n) => column(n)), matched: values.length, total: values.length, unsaved: 0, problem: "", editable: false, readOnly: "",
+    rows: values.map((v, id) => ({ id, cells: v.map((t) => ({ text: t, null: false, edited: false, was: "", wasNull: false })) })),
   });
   const find = (name: string) => {
     const c = connections.find((x) => x.name === name);
@@ -95,12 +95,11 @@ export function fake(rows = 5) {
       const answer = (l: Row[]) => ({ ...pageOf(l, q.offset, q.limit), editable: r.kind === "Tables" });
       if (q.where === "bad") return { ...answer(list), problem: "unknown column" };
       if (q.where === "none") list = [];
-      if (q.sort >= 0) list = [...list].sort((a, b) => a.cells[q.sort].text.localeCompare(b.cells[q.sort].text, undefined, { numeric: true }) * (q.desc ? -1 : 1));
       return answer(list);
     }),
     Count: vi.fn(async (_r: Ref, _where: string) => rows),
     CloseTable: vi.fn(async (_r: Ref) => {}),
-    Value: vi.fn(async (_r: Ref, id: number, col: number) => ({ ...data[id].cells[col], ...edits.get(`${id}.${col}`), edited: false })),
+    Value: vi.fn(async (_r: Ref, id: number, col: number) => ({ ...data[id].cells[col], ...edits.get(`${id}.${col}`), edited: false, was: "", wasNull: false })),
     Edit: vi.fn(async (_r: Ref, id: number, col: number, value: string, isNull: boolean) => {
       if (value === "refuse") throw new Error("the value was refused");
       edits.set(`${id}.${col}`, { text: value, null: isNull });
@@ -110,11 +109,18 @@ export function fake(rows = 5) {
       const n = edits.size;
       for (const [at, v] of edits) {
         const [id, col] = at.split(".").map(Number);
-        data[id].cells[col] = { ...v, edited: false };
+        data[id].cells[col] = { ...v, edited: false, was: "", wasNull: false };
       }
       edits.clear();
-      return n;
+      return { done: n, failed: false, message: "", row: -1, col: -1 };
     }),
+    Revert: vi.fn(async (_r: Ref, id: number, col: number) => void edits.delete(`${id}.${col}`)),
+    Review: vi.fn(async (_r: Ref, where: string) => ({
+      title: edits.size ? "Commit will send 1 statement in one transaction" : "SQL that reads these rows",
+      sql: edits.size ? "BEGIN;\n\nUPDATE users SET name = 'x' WHERE id = 1;\n\nCOMMIT;" : `SELECT * FROM users${where ? ` WHERE ${where}` : ""};`,
+      note: "Shown with the values filled in.",
+    })),
+    FilterFor: vi.fn(async (_r: Ref, id: number, col: number) => `${columns[col].name} = '${data[id].cells[col].text}'`),
     InsertSQL: vi.fn(async (_r: Ref, id: number) => `INSERT INTO users VALUES (${id + 1});`),
     SelectSQL: vi.fn(async (r: Ref) => `SELECT * FROM ${r.name} LIMIT 100;`),
     IndexSQL: vi.fn(async (r: Ref) => `CREATE INDEX ${r.name}_column_idx ON ${r.name} (column_name);`),

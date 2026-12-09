@@ -46,7 +46,7 @@ Done:
 - [x] UI on sample data, following the approved design: home page (edit and delete connections), connection menu and dialog, database › schema › object tree, data/structure/source views, query tabs, staged cell edits, search
 
 Next:
-- [x] Browse real tables: the server filters, sorts (primary key breaks ties, so blocks do not overlap) and counts; the window reads blocks of 200 with LIMIT/OFFSET and cancels the ones it no longer wants. The filter runs as one statement on its own connection. Jumping far into a huge table is as slow as the server's OFFSET
+- [x] Browse real tables: the server filters and counts, and the primary key fixes the order so blocks do not overlap (there is no sorting in the UI: users write `ORDER BY` in the SQL tab); the window reads blocks of 200 with LIMIT/OFFSET and cancels the ones it no longer wants. The filter runs as one statement on its own connection. Jumping far into a huge table is as slow as the server's OFFSET
 - [x] Run SQL on real servers, as typed, with cancel, errors, notices and transaction state. Each database has one session shared by its query tabs, so one query runs in it at a time. Of several result sets the last is shown. The first 100,000 rows (or about 100 MB) are held; the rest are read and dropped, because stopping early would undo something like `DELETE … RETURNING`
 - [ ] Connect the rest to the drivers: commit edits, structure and source
 - [ ] MySQL: structure (columns, indexes, foreign keys) and view and routine source

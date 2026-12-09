@@ -430,7 +430,7 @@ describe("table data", () => {
 
   it("keeps Windows line endings", async () => {
     const { api } = await workspace();
-    api.Value.mockResolvedValueOnce({ text: "a\r\nb", null: false, edited: false });
+    api.Value.mockResolvedValueOnce({ text: "a\r\nb", null: false, edited: false, was: "", wasNull: false });
     const el = await editor(0, 1);
     expect(el.value).toBe("a\nb");
     type(el, "a\nc");
@@ -449,6 +449,8 @@ describe("table data", () => {
     fireEvent.keyDown(grid(), { key: "ArrowDown" }); // nothing selected yet
     click(cells(0)[1]);
     for (const k of ["ArrowDown", "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowRight", "ArrowUp", "Tab"]) fireEvent.keyDown(grid(), { key: k });
+    expect(cells(1)[3].className).toContain("cur"); // Tab went right
+    fireEvent.keyDown(grid(), { key: "Tab", shiftKey: true });
     expect(cells(1)[2].className).toContain("cur");
     fireEvent.keyDown(grid(), { key: "c", metaKey: true });
     await waitFor(() => expect(system.copy).toHaveBeenCalledWith("NULL"));
@@ -488,20 +490,15 @@ describe("table data", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("sorts, filters and says when the filter is wrong", async () => {
+  it("filters, says when the filter is wrong, and does not sort from the header", async () => {
     const { api } = await workspace();
     expect(screen.getByText("1–5 of 5 rows")).toBeTruthy();
     const head = () => screen.getByRole("columnheader", { name: /^id/ });
     click(head());
-    await waitFor(() => expect(head().getAttribute("aria-sort")).toBe("ascending"));
-    click(head());
-    await waitFor(() => expect(cells(0)[1].textContent).toBe("5"));
-    click(head());
-    await waitFor(() => expect(cells(0)[1].textContent).toBe("1"));
     expect(head().getAttribute("aria-sort")).toBeNull();
+    expect(cells(0)[1].textContent).toBe("1");
 
-    click(button("Filter"));
-    const where = screen.getByRole("textbox", { name: "WHERE" });
+    const where = screen.getByRole("textbox", { name: "WHERE" }); // always there
     type(where, "none");
     fireEvent.submit(where.closest("form")!);
     expect(await screen.findByText("0 of 5 rows")).toBeTruthy();
@@ -509,9 +506,164 @@ describe("table data", () => {
     type(where, "bad");
     click(button("Apply"));
     expect(await screen.findByText("unknown column")).toBeTruthy();
-    click(button("Filter")); // hiding the bar clears the filter
+    click(button("Clear WHERE"));
     await waitFor(() => expect(api.Rows).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ where: "" })));
-    expect(screen.queryByRole("textbox", { name: "WHERE" })).toBeNull();
+    expect((screen.getByRole("textbox", { name: "WHERE" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("marks the key, and says why a table without one is read only", async () => {
+    const { api } = await workspace();
+    expect(within(screen.getByRole("columnheader", { name: /^id/ })).getByTitle("Primary key")).toBeTruthy();
+    expect(within(screen.getByRole("columnheader", { name: /^name/ })).queryByTitle("Primary key")).toBeNull();
+    const orig = api.Rows.getMockImplementation()!;
+    api.Rows.mockImplementation(async (r, q) => ({ ...(await orig(r, q)), editable: false, readOnly: "this table has no primary key" }));
+    click(item("orders"));
+    expect(await screen.findByText("Read-only: this table has no primary key.")).toBeTruthy();
+  });
+
+  it("shows a commit the server refused, and keeps the edits", async () => {
+    const { api } = await workspace();
+    await stage(0, 1, "x");
+    api.Commit.mockResolvedValueOnce({ done: 0, failed: true, message: "null value in column violates not-null", row: 0, col: 1 });
+    click(await screen.findByRole("button", { name: /Commit/ }));
+    const bar = await screen.findByRole("alert");
+    expect(bar.textContent).toContain("Nothing was saved.");
+    expect(bar.textContent).toContain("violates not-null");
+    expect(cells(0)[2].className).toContain("bad"); // the cell the server named
+    expect(screen.getByText("1 unsaved")).toBeTruthy();
+    click(button("Dismiss"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Without a cell to blame, the bar says it all.
+    api.Commit.mockResolvedValueOnce({ done: 0, failed: true, message: "connection lost", row: -1, col: -1 });
+    click(button(/Commit/));
+    expect((await screen.findByRole("alert")).textContent).toContain("connection lost");
+    api.Commit.mockRejectedValueOnce(new Error("gone"));
+    click(button(/Commit/));
+    expect(await screen.findByText("gone")).toBeTruthy();
+    click(button(/Commit/)); // and it goes through the next time
+    await gone(() => screen.queryByRole("alert"));
+  });
+
+  it("asks before discarding more than one change", async () => {
+    const { api } = await workspace();
+    await stage(0, 1, "x");
+    click(await screen.findByRole("button", { name: "Discard" })); // one change is thrown away at once
+    await waitFor(() => expect(api.Discard).toHaveBeenCalledTimes(1));
+    await gone(() => screen.queryByText("1 unsaved"));
+    await stage(0, 1, "x");
+    await screen.findByText("1 unsaved");
+    await stage(1, 1, "y");
+    await screen.findByText("2 unsaved");
+    click(button("Discard"));
+    expect(dialog().textContent).toContain("2 unsaved changes");
+    click(button("Cancel"));
+    expect(api.Discard).toHaveBeenCalledTimes(1);
+    click(button("Discard"));
+    click(within(dialog()).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(api.Discard).toHaveBeenCalledTimes(2));
+    await gone(() => screen.queryByText("2 unsaved"));
+  });
+
+  it("takes back one cell, with a menu or ⌘Z, and tells what it was", async () => {
+    const { api } = await workspace();
+    await stage(0, 1, "x");
+    await stage(1, 1, "y");
+    await screen.findByText("2 unsaved");
+    expect(cells(0)[2].title).toBe("Was: person 0");
+    expect(cells(1)[2].title).toBe("Was: NULL");
+    fireEvent.contextMenu(cells(0)[2]);
+    click(screen.getByRole("menuitem", { name: "Revert cell" }));
+    await waitFor(() => expect(api.Revert).toHaveBeenCalledWith(expect.anything(), 0, 1));
+    await screen.findByText("1 unsaved");
+    fireEvent.contextMenu(cells(2)[2]); // nothing to revert here
+    expect((screen.getByRole("menuitem", { name: "Revert cell" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.mouseDown(document.querySelector(".catch")!);
+    click(cells(1)[2]);
+    fireEvent.keyDown(grid(), { key: "z", metaKey: true });
+    await waitFor(() => expect(api.Revert).toHaveBeenLastCalledWith(expect.anything(), 1, 1));
+    await gone(() => screen.queryByText("1 unsaved"));
+    fireEvent.keyDown(grid(), { key: "z", metaKey: true }); // nothing left to undo
+    expect(api.Revert).toHaveBeenCalledTimes(2);
+  });
+
+  it("edits with F2, and Tab saves and goes to the next cell", async () => {
+    const { api } = await workspace();
+    click(cells(0)[2]);
+    fireEvent.keyDown(grid(), { key: "F2" });
+    const el = (await screen.findByRole("textbox", { name: "Edit name" })) as HTMLTextAreaElement;
+    await waitFor(() => expect(document.activeElement).toBe(el));
+    type(el, "z");
+    fireEvent.keyDown(el, { key: "Tab" });
+    await waitFor(() => expect(api.Edit).toHaveBeenCalledWith(expect.anything(), 0, 1, "z", false));
+    await waitFor(() => expect(cells(0)[3].className).toContain("cur"));
+    expect(screen.queryByRole("textbox", { name: /^Edit / })).toBeNull();
+  });
+
+  it("shows a whole value on Space, and stages a change from it", async () => {
+    const { api, system } = await workspace();
+    click(cells(0)[2]);
+    fireEvent.keyDown(grid(), { key: " " });
+    const area = (await screen.findByRole("textbox", { name: "Value of name" })) as HTMLTextAreaElement;
+    expect(area.value).toBe("person 0");
+    expect((button("Stage change") as HTMLButtonElement).disabled).toBe(true);
+    click(button("Copy"));
+    await waitFor(() => expect(system.copy).toHaveBeenCalledWith("person 0"));
+    type(area, "longer");
+    click(button("Stage change"));
+    await waitFor(() => expect(api.Edit).toHaveBeenCalledWith(expect.anything(), 0, 1, "longer", false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // From the menu, and a NULL reads as empty.
+    fireEvent.contextMenu(cells(1)[2]);
+    click(screen.getByRole("menuitem", { name: "View value" }));
+    expect(((await screen.findByRole("textbox", { name: "Value of name" })) as HTMLTextAreaElement).value).toBe("");
+    click(button("Copy"));
+    await waitFor(() => expect(system.copy).toHaveBeenLastCalledWith("NULL"));
+    click(button("Close"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("reviews the SQL only when asked", async () => {
+    const { api, system } = await workspace();
+    expect(document.querySelector(".review")).toBeNull();
+    click(button("Review SQL"));
+    expect(await screen.findByText("SQL that reads these rows")).toBeTruthy();
+    expect(document.querySelector(".review pre")!.textContent).toBe("SELECT * FROM users;");
+    await stage(0, 1, "x"); // it follows what is staged
+    expect(await screen.findByText(/Commit will send 1 statement/)).toBeTruthy();
+    click(button("Copy"));
+    await waitFor(() => expect(system.copy).toHaveBeenCalledWith(expect.stringContaining("UPDATE users")));
+    click(within(document.querySelector(".review") as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(document.querySelector(".review")).toBeNull();
+    api.Review.mockRejectedValueOnce(new Error("no review"));
+    click(button("Review SQL"));
+    expect(await screen.findByText("no review")).toBeTruthy();
+    click(button("Open in SQL tab"));
+    expect(tabs().length).toBeGreaterThan(1);
+  });
+
+  it("filters by a cell's value, from the menu, and clears with Esc or ×", async () => {
+    const { api } = await workspace();
+    fireEvent.contextMenu(cells(0)[3]);
+    click(screen.getByRole("menuitem", { name: "Filter by this value" }));
+    const where = screen.getByRole("textbox", { name: "WHERE" }) as HTMLInputElement;
+    await waitFor(() => expect(where.value).toBe("plan = 'pro'"));
+    await waitFor(() => expect(api.Rows).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ where: "plan = 'pro'" })));
+    fireEvent.keyDown(where, { key: "Escape" });
+    await waitFor(() => expect(where.value).toBe(""));
+    await waitFor(() => expect(api.Rows).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ where: "" })));
+    cmd("f");
+    expect(document.activeElement).toBe(where);
+    api.FilterFor.mockRejectedValueOnce(new Error("no filter"));
+    fireEvent.contextMenu(cells(0)[3]);
+    click(screen.getByRole("menuitem", { name: "Filter by this value" }));
+    expect(await screen.findByText("no filter")).toBeTruthy();
+    // Applying the same filter again reads again.
+    type(where, "id > 1");
+    fireEvent.submit(where.closest("form")!);
+    await waitFor(() => expect(api.Rows).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ where: "id > 1" })));
+    const reads = api.Rows.mock.calls.length;
+    fireEvent.submit(where.closest("form")!);
+    await waitFor(() => expect(api.Rows.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it("holds only the rows near the view", async () => {
@@ -587,7 +739,7 @@ describe("structure and other objects", () => {
     click(cells(0)[1]);
     click(cells(0)[1]);
     fireEvent.keyDown(grid(), { key: "Enter" });
-    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Edit/ })).toBeNull();
     fireEvent.contextMenu(cells(0)[1]);
     expect((screen.getByRole("menuitem", { name: "Edit cell" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.mouseDown(document.querySelector(".catch")!);
@@ -619,7 +771,7 @@ describe("queries", () => {
     return { ...f, sql };
   }
 
-  it("runs the editor, or the selection", async () => {
+  it("runs the whole editor", async () => {
     const { api, system, sql } = await query();
     type(sql, "select * from users");
     cmd("Enter");
@@ -632,9 +784,9 @@ describe("queries", () => {
     await waitFor(() => expect(system.copy).toHaveBeenCalledWith("person 0"));
 
     type(sql, "select 1; other");
-    sql.setSelectionRange(0, 8);
+    sql.setSelectionRange(0, 8); // a selection does not change what runs
     click(button(/Run/));
-    await waitFor(() => expect(api.Run).toHaveBeenLastCalledWith("local-postgres", "rowlark_test", expect.any(Number), "select 1"));
+    await waitFor(() => expect(api.Run).toHaveBeenLastCalledWith("local-postgres", "rowlark_test", expect.any(Number), "select 1; other"));
     sql.setSelectionRange(0, 0);
     type(sql, "update nothing");
     click(button(/Run/));
@@ -645,8 +797,8 @@ describe("queries", () => {
     expect(screen.getByText("Not run: there is no database yet.")).toBeTruthy();
   });
 
-  it("says when Run takes only the selection, and copies it", async () => {
-    const { api, system, sql } = await query();
+  it("copies the query, or just the selection", async () => {
+    const { system, sql } = await query();
     const pick = (from: number, to: number) => {
       // React reads the selection of the focused field when the mouse comes up.
       sql.focus();
@@ -654,24 +806,31 @@ describe("queries", () => {
       sql.setSelectionRange(from, to);
       fireEvent.mouseUp(sql);
     };
-    expect((button("Copy") as HTMLButtonElement).disabled).toBe(true);
+    expect((button(/^Cop/) as HTMLButtonElement).disabled).toBe(true);
     type(sql, "select 1;  select 2");
-    click(button("Copy"));
+    click(button(/^Cop/));
     expect(system.copy).toHaveBeenLastCalledWith("select 1;  select 2");
-    expect(await screen.findByText("Query copied")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Copied/ })).toBeTruthy();
+
+    // ⌘C does the same from the editor, and the button says so for a moment.
+    await waitFor(() => expect(button(/^Cop/).textContent).toBe("Copy⌘C"), { timeout: 3000 });
+    sql.focus();
+    cmd("c");
+    await waitFor(() => expect(system.copy).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: /^Copied/ })).toBeTruthy();
 
     pick(11, 19);
-    click(button("Copy"));
+    click(button(/^Cop/));
     expect(system.copy).toHaveBeenLastCalledWith("select 2");
-    expect(await screen.findByText("Selection copied")).toBeTruthy();
-    click(button(/^Run selection/));
-    await waitFor(() => expect(api.Run).toHaveBeenLastCalledWith("local-postgres", "rowlark_test", expect.any(Number), "select 2"));
+    expect(await screen.findByRole("button", { name: /^Copied/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Run selection/ })).toBeNull();
 
-    // Blank space is not a selection worth running.
+    // Blank space is not a selection worth copying.
     pick(9, 11);
-    expect(screen.queryByRole("button", { name: /^Run selection/ })).toBeNull();
+    click(button(/^Cop/));
+    expect(system.copy).toHaveBeenLastCalledWith("select 1;  select 2");
     system.copy.mockRejectedValueOnce(new Error("no clipboard"));
-    click(button("Copy"));
+    click(button(/^Cop/));
     expect(await screen.findByText("no clipboard")).toBeTruthy();
   });
 

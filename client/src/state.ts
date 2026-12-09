@@ -3,7 +3,7 @@ import type { Database, Ref, Result, Workspace } from "./types";
 
 export type View = "data" | "structure" | "source" | "sql";
 
-/** One open object or query. It keeps its own view, filter, sort and SQL. */
+/** One open object or query. It keeps its own view, filter and SQL. */
 export interface Tab {
   id: number;
   title: string;
@@ -14,9 +14,6 @@ export interface Tab {
   view: View;
   part: string; // the section of the Structure view
   where: string;
-  filtering: boolean;
-  sort: number;
-  desc: boolean;
   sql: string;
   result: Result | null;
   running: boolean;
@@ -41,7 +38,7 @@ export const current = (s: Space) => s.tabs.find((t) => t.id === s.cur);
 
 export const refOf = (conn: string, t: Tab): Ref => ({ conn, db: t.db, schema: t.schema, name: t.name, kind: t.kind });
 
-const blank = { name: "", schema: "", kind: "", part: "Columns", where: "", filtering: false, sort: -1, desc: false, sql: "", result: null, running: false, unsaved: 0 };
+const blank = { name: "", schema: "", kind: "", part: "Columns", where: "", sql: "", result: null, running: false, unsaved: 0 };
 
 function add(s: Space, tab: Omit<Tab, "id">): Space {
   return { ...s, tabs: [...s.tabs, { ...tab, id: s.next }], cur: s.next, next: s.next + 1 };

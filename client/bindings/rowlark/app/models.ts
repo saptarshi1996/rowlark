@@ -5,12 +5,23 @@ export interface Cell {
     "text": string;
     "null": boolean;
     "edited": boolean;
+
+    /**
+     * what an edited cell held before
+     */
+    "was": string;
+    "wasNull": boolean;
 }
 
 export interface Column {
     "name": string;
     "type": string;
     "nullable": boolean;
+
+    /**
+     * part of the primary key
+     */
+    "key": boolean;
 
     /**
      * right-aligned
@@ -21,6 +32,29 @@ export interface Column {
      * the longest text seen, to size the column
      */
     "chars": number;
+}
+
+/**
+ * CommitResult is how a Commit went. A refusal is an answer, not an error: the
+ * edits are all still staged, and the server's own words are in Message.
+ */
+export interface CommitResult {
+    /**
+     * cells saved
+     */
+    "done": number;
+    "failed": boolean;
+    "message": string;
+
+    /**
+     * the row the server refused, as its id; -1 when unknown
+     */
+    "row": number;
+
+    /**
+     * and the column; -1 when unknown
+     */
+    "col": number;
 }
 
 /**
@@ -111,18 +145,19 @@ export interface Page {
     "problem": string;
 
     /**
-     * Whether cells can be changed. Server tables cannot be, yet.
+     * Whether cells can be changed: tables, and on a server only those with a
+     * primary key, which says why when it is missing.
      */
     "editable": boolean;
+    "readOnly": string;
 }
 
 /**
- * Query says which rows of a table are wanted. Sort is a column, or -1.
+ * Query says which rows of a table are wanted. There is no sort: the user
+ * sorts with ORDER BY in the SQL tab.
  */
 export interface Query {
     "where": string;
-    "sort": number;
-    "desc": boolean;
     "offset": number;
     "limit": number;
 }
@@ -168,9 +203,18 @@ export interface Result {
     "page": Page;
 }
 
+/**
+ * Review is SQL for the user to read.
+ */
+export interface Review {
+    "title": string;
+    "sql": string;
+    "note": string;
+}
+
 export interface Row {
     /**
-     * stays the same when sorted or filtered
+     * stays the same when filtered
      */
     "id": number;
     "cells": Cell[] | null;

@@ -23,6 +23,8 @@ type server struct {
 	closed   bool
 	fail     map[string]error
 	queries  []db.TableQuery
+	applied  []db.EditQuery // what Commit sent
+	keyless  bool           // the tables have no primary key
 	mu       sync.Mutex
 	in       []string
 	state    db.TxState
@@ -363,7 +365,7 @@ func TestRealTablesNeverShowSampleRows(t *testing.T) {
 	fakeServers(t, nil)
 	save(t, s, "", shop)
 	r := Ref{Conn: "shop", DB: "shop", Schema: "public", Name: "users", Kind: "Tables"}
-	for name, p := range map[string]Page{"rows": s.Rows(context.Background(), r, unsorted), "structure": s.Structure(r, "Columns"), "source": s.Source(r).Properties} {
+	for name, p := range map[string]Page{"rows": s.Rows(context.Background(), r, everything), "structure": s.Structure(r, "Columns"), "source": s.Source(r).Properties} {
 		noNil(t, name, reflect.ValueOf(p))
 		if len(p.Rows) != 0 || len(p.Columns) != 0 || p.Problem == "" {
 			t.Error(name, p)
@@ -385,7 +387,7 @@ func TestRealTablesNeverShowSampleRows(t *testing.T) {
 		t.Error("insert")
 	}
 	s.Discard(r)
-	if s.Commit(r) != 0 || len(s.data) != 0 {
+	if res := s.Commit(context.Background(), r); res.Done != 0 || res.Failed || len(s.data) != 0 {
 		t.Error("made a table up")
 	}
 }

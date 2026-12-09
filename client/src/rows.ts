@@ -90,7 +90,7 @@ export function useBlocks(read: (offset: number, limit: number) => Promise<Page>
       setBusy(running.current.size > 0);
       receive(mine, block, page);
     };
-    p.then(done, (e: unknown) => done({ columns: [], rows: [], matched: 0, total: 0, unsaved: 0, editable: false, problem: e instanceof Error ? e.message : String(e) }));
+    p.then(done, (e: unknown) => done({ columns: [], rows: [], matched: 0, total: 0, unsaved: 0, editable: false, readOnly: "", problem: e instanceof Error ? e.message : String(e) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
@@ -134,7 +134,7 @@ function useSlow(busy: boolean) {
  * takes long, so it is asked separately.
  */
 export function useRows(api: Api, ref: Ref, query: Omit<Query, "offset" | "limit">, version: number) {
-  const view = JSON.stringify([query.where, query.sort, query.desc]);
+  const view = query.where;
   const blocks = useBlocks((offset, limit) => api.Rows(ref, { ...query, offset, limit }), JSON.stringify([ref, view, version]), view);
   const { page, end, seen } = blocks;
 

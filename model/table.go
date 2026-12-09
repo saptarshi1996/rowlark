@@ -14,7 +14,7 @@ type Column struct {
 	Nullable   bool
 }
 
-// Numeric says whether the column is right-aligned and sorted as a number.
+// Numeric says whether the column is right-aligned.
 func (c Column) Numeric() bool {
 	return c.Type == "bigint" || c.Type == "int" || strings.HasPrefix(c.Type, "numeric")
 }

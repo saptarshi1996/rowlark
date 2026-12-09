@@ -33,15 +33,13 @@ func browsing(t *testing.T, d Driver, q TableQuery) {
 	if len(b.Columns) != 3 || b.Columns[0].Name != "id" || !b.Columns[0].Numeric || b.Columns[1].Numeric {
 		t.Fatalf("%+v", b.Columns)
 	}
-	// Without a sort the primary key keeps blocks from overlapping.
+	// There is no sort of our own, but the primary key keeps blocks from
+	// overlapping.
 	if got := texts(b, 0); got != "1,2,3,4,5" {
 		t.Error("order", got)
 	}
 	if got := texts(read(func(q *TableQuery) { q.Offset, q.Limit = 2, 2 }), 0); got != "3,4" {
 		t.Error("block", got)
-	}
-	if got := texts(read(func(q *TableQuery) { q.Sort, q.Desc = "name", true }), 0); got != "5,1,3,2,4" {
-		t.Error("sorted, ties by key", got)
 	}
 	// A comment at the end of a filter must not swallow what follows it.
 	filtered := func(q *TableQuery) { q.Where, q.Limit = "id > 1 AND id < 5 -- the middle", 2 }

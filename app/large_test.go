@@ -11,7 +11,7 @@ var archive = Ref{Conn: "local-postgres", DB: "rowlark_test", Schema: "public",
 
 func TestMillionRows(t *testing.T) {
 	s := New()
-	p := s.Rows(context.Background(), archive, Query{Sort: -1, Offset: 1_199_900, Limit: 200})
+	p := s.Rows(context.Background(), archive, Query{Offset: 1_199_900, Limit: 200})
 	if last := p.Rows[len(p.Rows)-1].Cells[0].Text; strings.HasPrefix(last, "-") {
 		t.Fatal("a negative id", last)
 	}
@@ -20,41 +20,44 @@ func TestMillionRows(t *testing.T) {
 	}
 
 	// The order is worked out once, however many blocks are read from it.
-	byEmail := Query{Sort: 1, Limit: 200}
-	s.Rows(context.Background(), archive, byEmail)
+	pro := Query{Where: "plan = 'pro'", Limit: 200}
+	s.Rows(context.Background(), archive, pro)
 	first := s.data[key(archive)].view
-	byEmail.Offset = 600_000
-	s.Rows(context.Background(), archive, byEmail)
+	pro.Offset = 100_000
+	s.Rows(context.Background(), archive, pro)
 	if s.data[key(archive)].view != first {
-		t.Fatal("sorted again for the next block")
+		t.Fatal("filtered again for the next block")
 	}
-	byEmail.Desc = true
-	s.Rows(context.Background(), archive, byEmail)
+	pro.Where = "plan = 'free'"
+	s.Rows(context.Background(), archive, pro)
 	if s.data[key(archive)].view == first {
-		t.Fatal("kept the order of another query")
+		t.Fatal("kept the rows of another filter")
 	}
 }
 
 func TestRowsStayPutUntilCommitted(t *testing.T) {
 	s := New()
-	byPlan := Query{Sort: 3, Limit: 200}
-	before := s.Rows(context.Background(), users, byPlan).Rows[0]
+	pro := Query{Where: "plan = 'pro'", Limit: 200}
+	all := s.Rows(context.Background(), users, pro)
+	before := all.Rows[0]
 	if err := s.Edit(users, before.ID, 3, "zzz", false); err != nil {
 		t.Fatal(err)
 	}
-	p := s.Rows(context.Background(), users, byPlan)
-	if p.Rows[0].ID != before.ID || p.Rows[0].Cells[3].Text != "zzz" || p.Unsaved != 1 {
-		t.Fatal("the row jumped away while being edited", p.Rows[0])
+	p := s.Rows(context.Background(), users, pro)
+	if p.Matched != all.Matched || p.Rows[0].ID != before.ID || p.Rows[0].Cells[3].Text != "zzz" || p.Unsaved != 1 {
+		t.Fatal("the row left the filter while being edited", p.Rows[0])
 	}
-	s.Commit(users)
-	if p = s.Rows(context.Background(), users, byPlan); p.Rows[199].ID != before.ID || p.Unsaved != 0 {
-		t.Fatal("not sorted again after commit", p.Rows[199])
+	s.Commit(context.Background(), users)
+	p = s.Rows(context.Background(), users, pro)
+	if p.Matched != all.Matched-1 || p.Rows[0].ID == before.ID || p.Unsaved != 0 {
+		t.Fatal("still shown after commit", p.Matched)
 	}
-	if err := s.Edit(users, before.ID, 3, "aaa", false); err != nil {
+	next := p.Rows[0]
+	if err := s.Edit(users, next.ID, 3, "aaa", false); err != nil {
 		t.Fatal(err)
 	}
 	s.Discard(users)
-	if p = s.Rows(context.Background(), users, byPlan); p.Unsaved != 0 || p.Rows[199].Cells[3].Text != "zzz" {
+	if p = s.Rows(context.Background(), users, pro); p.Unsaved != 0 || p.Rows[0].Cells[3].Text != next.Cells[3].Text {
 		t.Fatal("discard", p.Unsaved)
 	}
 }
@@ -80,12 +83,12 @@ func TestResultsKeepWhatWasRead(t *testing.T) {
 	if err := s.Edit(users, 0, 1, long, false); err != nil {
 		t.Fatal(err)
 	}
-	s.Commit(users)
+	s.Commit(context.Background(), users)
 	s.Run(context.Background(), "local-postgres", "rowlark_test", 1, "select * from users")
 	if err := s.Edit(users, 0, 1, "changed", false); err != nil {
 		t.Fatal(err)
 	}
-	s.Commit(users)
+	s.Commit(context.Background(), users)
 	// The whole value, not the start the grid shows, and as it was when run.
 	if v, err := s.ResultValue("local-postgres", 1, 0, 1); err != nil || v.Text != long {
 		t.Fatal(len(v.Text), err)

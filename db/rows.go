@@ -21,8 +21,6 @@ import (
 type TableQuery struct {
 	Database, Schema, Table string
 	Where                   string // the user's filter as typed, "" for none
-	Sort                    string // a column, "" for the table's own order
-	Desc                    bool
 	Offset, Limit           int
 }
 
@@ -30,6 +28,7 @@ type TableQuery struct {
 type Block struct {
 	Columns []Column
 	Rows    [][]Value
+	Key     []string // the primary key's columns; none when the table has no key
 }
 
 // statement writes the SELECT. The filter is on lines of its own, so that a
@@ -42,15 +41,9 @@ func (q TableQuery) statement(what, table string, quote func(string) string, key
 	if what != "*" {
 		return s
 	}
+	// There is no sort of our own: the user sorts with ORDER BY in the SQL tab.
+	// The key still fixes the order, so that no row is in two blocks.
 	var order []string
-	if q.Sort != "" {
-		by := quote(q.Sort)
-		if q.Desc {
-			by += " DESC"
-		}
-		order = append(order, by)
-	}
-	// The key settles ties, so that no row is in two blocks.
 	for _, k := range key {
 		order = append(order, quote(k))
 	}
@@ -150,12 +143,11 @@ func (p *Postgres) ReadRows(ctx context.Context, q TableQuery) (Block, error) {
 	var out Block
 	err := p.read(ctx, readerKey{database: q.Database}, func(ctx context.Context, conn *pgx.Conn) error {
 		out = Block{}
-		var key []string
-		err := conn.QueryRow(ctx, `SELECT `+names("i.indkey::int2[]", "i.indrelid", "WHERE k.ord <= i.indnkeyatts")+`
-			FROM pg_index i WHERE i.indrelid = `+tableID+` AND i.indisprimary`, q.Schema, q.Table).Scan(&key)
-		if err != nil && err != pgx.ErrNoRows {
+		key, err := pgPrimaryKey(ctx, conn, q.Schema, q.Table)
+		if err != nil {
 			return err
 		}
+		out.Key = key
 		// ExecParams takes one statement only, and answers in text.
 		result := conn.PgConn().ExecParams(ctx, q.statement("*", pgTable(q), quoteWith(`"`), key), nil, nil, nil, nil)
 		fields := result.FieldDescriptions()
@@ -184,6 +176,18 @@ func (p *Postgres) ReadRows(ctx context.Context, q TableQuery) (Block, error) {
 		return nil
 	})
 	return out, err
+}
+
+// pgPrimaryKey is the names of the key's columns, in order; none for a table
+// without a key, and for a view.
+func pgPrimaryKey(ctx context.Context, conn *pgx.Conn, schema, table string) ([]string, error) {
+	var key []string
+	err := conn.QueryRow(ctx, `SELECT `+names("i.indkey::int2[]", "i.indrelid", "WHERE k.ord <= i.indnkeyatts")+`
+		FROM pg_index i WHERE i.indrelid = `+tableID+` AND i.indisprimary`, schema, table).Scan(&key)
+	if err != nil && err != pgx.ErrNoRows {
+		return nil, err
+	}
+	return key, nil
 }
 
 // readerColumns names the columns. Types of the user's own have different
@@ -274,28 +278,35 @@ func mysqlTable(q TableQuery) string {
 	return quote(q.Database) + "." + quote(q.Table)
 }
 
+// mysqlPrimaryKey is the names of the key's columns, in order.
+func mysqlPrimaryKey(ctx context.Context, conn *sql.Conn, database, table string) ([]string, error) {
+	found, err := conn.QueryContext(ctx, `SELECT column_name FROM information_schema.key_column_usage
+		WHERE table_schema = COALESCE(NULLIF(?, ''), DATABASE()) AND table_name = ? AND constraint_name = 'PRIMARY'
+		ORDER BY ordinal_position`, database, table)
+	if err != nil {
+		return nil, err
+	}
+	defer found.Close()
+	var key []string
+	for found.Next() {
+		var name string
+		if err := found.Scan(&name); err != nil {
+			return nil, err
+		}
+		key = append(key, name)
+	}
+	return key, found.Err()
+}
+
 // ReadRows reads one block of a table.
 func (m *MySQL) ReadRows(ctx context.Context, q TableQuery) (Block, error) {
 	var out Block
 	err := m.read(ctx, func(ctx context.Context, conn *sql.Conn) error {
-		var key []string
-		found, err := conn.QueryContext(ctx, `SELECT column_name FROM information_schema.key_column_usage
-			WHERE table_schema = COALESCE(NULLIF(?, ''), DATABASE()) AND table_name = ? AND constraint_name = 'PRIMARY'
-			ORDER BY ordinal_position`, q.Database, q.Table)
+		key, err := mysqlPrimaryKey(ctx, conn, q.Database, q.Table)
 		if err != nil {
 			return err
 		}
-		defer found.Close()
-		for found.Next() {
-			var name string
-			if err := found.Scan(&name); err != nil {
-				return err
-			}
-			key = append(key, name)
-		}
-		if err := found.Err(); err != nil {
-			return err
-		}
+		out.Key = key
 
 		rows, err := conn.QueryContext(ctx, q.statement("*", mysqlTable(q), quoteWith("`"), key))
 		if err != nil {

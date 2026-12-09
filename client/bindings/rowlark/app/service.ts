@@ -30,10 +30,10 @@ export function CloseTable(r: $models.Ref): $CancellablePromise<void> {
 }
 
 /**
- * Commit accepts the staged edits and says how many there were. Nothing is sent
- * to a database yet.
+ * Commit saves the staged edits of a table. On a server they go in one
+ * transaction, so either all of them are saved or none.
  */
-export function Commit(r: $models.Ref): $CancellablePromise<number> {
+export function Commit(r: $models.Ref): $CancellablePromise<$models.CommitResult> {
     return $Call.ByID(1120440445, r);
 }
 
@@ -60,6 +60,9 @@ export function Delete(name: string): $CancellablePromise<void> {
     return $Call.ByID(3757070043, name);
 }
 
+/**
+ * Discard drops the staged edits of a table.
+ */
 export function Discard(r: $models.Ref): $CancellablePromise<void> {
     return $Call.ByID(4272569178, r);
 }
@@ -76,6 +79,15 @@ export function Disconnect(name: string): $CancellablePromise<void> {
  */
 export function Edit(r: $models.Ref, id: number, col: number, text: string, $null: boolean): $CancellablePromise<void> {
     return $Call.ByID(316588324, r, id, col, text, $null);
+}
+
+/**
+ * FilterFor is a condition for the filter bar that finds the rows holding the
+ * same value as a cell. A number is not quoted, because MySQL would compare a
+ * quoted one as a float.
+ */
+export function FilterFor(r: $models.Ref, id: number, col: number): $CancellablePromise<string> {
+    return $Call.ByID(3401221185, r, id, col);
 }
 
 /**
@@ -152,7 +164,23 @@ export function Results(conn: string, tab: number, offset: number, limit: number
 }
 
 /**
- * Rows is a block of a table, filtered and sorted.
+ * Revert takes back the edit of one cell, leaving the others.
+ */
+export function Revert(r: $models.Ref, id: number, col: number): $CancellablePromise<void> {
+    return $Call.ByID(498020990, r, id, col);
+}
+
+/**
+ * Review shows what Commit would send, or when nothing is staged, what reads
+ * the rows now. It is the same text the drivers build the statements from, with
+ * the values written in.
+ */
+export function Review(r: $models.Ref, where: string): $CancellablePromise<$models.Review> {
+    return $Call.ByID(1785482516, r, where);
+}
+
+/**
+ * Rows is a block of a table, filtered.
  */
 export function Rows(r: $models.Ref, q: $models.Query): $CancellablePromise<$models.Page> {
     return $Call.ByID(1996025493, r, q);

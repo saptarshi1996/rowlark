@@ -20,24 +20,24 @@ const scrollTo = (row: number) => {
 const header = (name: string) => within(grid()).getByRole("columnheader", { name: new RegExp(`^${name}`) });
 
 const columns = [
-  { name: "id", type: "int4", nullable: false, numeric: true, chars: 4 },
-  { name: "note", type: "text", nullable: false, numeric: false, chars: 10 },
+  { name: "id", type: "int4", nullable: false, key: false, numeric: true, chars: 4 },
+  { name: "note", type: "text", nullable: false, key: false, numeric: false, chars: 10 },
 ];
 
 /** A block of a server table of `size` rows, as app.Service answers it. */
 function block(size: number, q: Query): Page {
   const length = Math.max(0, Math.min(q.limit, size - q.offset));
   return {
-    columns, total: -1, unsaved: 0, problem: "", editable: false,
+    columns, total: -1, unsaved: 0, problem: "", editable: false, readOnly: "",
     matched: length < q.limit ? q.offset + length : -1,
     rows: Array.from({ length }, (_, i) => {
       const id = q.offset + i;
-      return { id, cells: [String(id), `note ${id}`].map((text) => ({ text, null: false, edited: false })) };
+      return { id, cells: [String(id), `note ${id}`].map((text) => ({ text, null: false, edited: false, was: "", wasNull: false })) };
     }),
   };
 }
 
-const failure = (problem: string): Page => ({ columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem, editable: false });
+const failure = (problem: string): Page => ({ columns: [], rows: [], matched: 0, total: 0, unsaved: 0, problem, editable: false, readOnly: "" });
 
 /** A promise that can be cancelled, as the bindings give, and answered by hand. */
 function held<T>() {
@@ -113,7 +113,7 @@ describe("a table on a server", () => {
     const rows = held<Page>();
     await open(7, (f) => f.api.Rows.mockImplementation(() => rows.promise));
     expect(await screen.findByText("Loading…", { selector: ".foot span" })).toBeTruthy();
-    rows.answer(block(7, { where: "", sort: -1, desc: false, offset: 0, limit: 200 }));
+    rows.answer(block(7, { where: "", offset: 0, limit: 200 }));
     await screen.findByText("note 0");
     await waitFor(() => expect(foot().textContent).not.toContain("Loading"));
   });
@@ -124,7 +124,7 @@ describe("a table on a server", () => {
     const { api } = await open(5000, (f) => {
       f.api.Count.mockImplementation(() => count.promise);
       f.api.Rows.mockImplementation((_r, q) => {
-        if (q.offset === 0 && q.sort < 0) return Promise.resolve(block(5000, q));
+        if (q.offset === 0 && !q.where) return Promise.resolve(block(5000, q));
         const h = held<Page>();
         waiting.push({ ...h, q });
         return h.promise;
@@ -137,12 +137,16 @@ describe("a table on a server", () => {
     const passed = waiting.find((w) => w.q.offset === 200)!;
     scrollTo(0);
     await waitFor(() => expect(passed.cancel).toHaveBeenCalled());
-    // Another sort wants other rows.
-    click(header("note"));
-    await waitFor(() => expect(waiting.at(-1)!.q.sort).toBe(1));
-    const sorted = waiting.at(-1)!;
-    click(header("note"));
-    await waitFor(() => expect(sorted.cancel).toHaveBeenCalled());
+    // Another filter wants other rows.
+    const apply = (text: string) => {
+      fireEvent.change(screen.getByLabelText("WHERE"), { target: { value: text } });
+      click(button("Apply"));
+    };
+    apply("id > 1");
+    await waitFor(() => expect(waiting.at(-1)!.q.where).toBe("id > 1"));
+    const filtered = waiting.at(-1)!;
+    apply("id > 2");
+    await waitFor(() => expect(filtered.cancel).toHaveBeenCalled());
     // And closing the tab wants nothing.
     const last = waiting.at(-1)!;
     click(button("Close users"));
@@ -158,7 +162,6 @@ describe("a table on a server", () => {
     await footSays("5000 rows");
     scrollTo(3000);
     await screen.findByText("note 3000");
-    click(button(/Filter/));
     fireEvent.change(screen.getByLabelText("WHERE"), { target: { value: "id > 1" } });
     click(button("Apply"));
     await waitFor(() => expect(grid().scrollTop).toBe(0));
@@ -169,7 +172,6 @@ describe("a table on a server", () => {
   it("says why a filter was refused", async () => {
     await open(7, (f) => f.api.Rows.mockImplementation(async (_r, q) => (q.where === "nope" ? failure('column "nope" does not exist') : block(7, q))));
     await screen.findByText("note 0");
-    click(button(/Filter/));
     const apply = (text: string) => {
       fireEvent.change(screen.getByLabelText("WHERE"), { target: { value: text } });
       click(button("Apply"));
@@ -186,23 +188,23 @@ describe("a table on a server", () => {
     expect(screen.queryByText('column "nope" does not exist')).toBeNull();
   });
 
-  it("offers to try again, or without the sort, when nothing can be read", async () => {
+  it("offers to try again when nothing can be read", async () => {
     let broken = true;
-    const { api } = await open(7, (f) => f.api.Rows.mockImplementation(async (_r, q) => (broken ? failure("connection reset") : block(7, q))));
+    await open(7, (f) => f.api.Rows.mockImplementation(async (_r, q) => (broken ? failure("connection reset") : block(7, q))));
     expect(await screen.findByText("connection reset")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove sort" })).toBeNull();
     broken = false;
     click(button("Try again"));
     expect(await screen.findByText("note 0")).toBeTruthy();
+  });
 
-    // A sort the server refuses, still there when the tab is shown again.
-    api.Rows.mockImplementation(async (_r, q) => (q.sort >= 0 ? failure("could not identify an ordering operator") : block(7, q)));
+  it("does not sort when a header is clicked: sorting is ORDER BY in the SQL tab", async () => {
+    const { api } = await open(7);
+    await screen.findByText("note 0");
+    const asked = api.Rows.mock.calls.length;
     click(header("note"));
-    await screen.findByText("could not identify an ordering operator");
-    click(button("Structure"));
-    click(button("Data"));
-    click(await screen.findByRole("button", { name: "Remove sort" }));
-    expect(await screen.findByText("note 0")).toBeTruthy();
+    expect(header("note").getAttribute("aria-sort")).toBeNull();
+    expect(header("note").textContent).not.toMatch(/[▲▼]/);
+    expect(api.Rows.mock.calls.length).toBe(asked);
   });
 
   it("keeps what it has when a later block fails, and asks again", async () => {
@@ -233,13 +235,12 @@ describe("a table on a server", () => {
   it("offers to clear a filter that matches nothing", async () => {
     await open(7, (f) => f.api.Rows.mockImplementation(async (_r, q) => block(q.where ? 0 : 7, q)));
     await screen.findByText("note 0");
-    click(button(/Filter/));
     fireEvent.change(screen.getByLabelText("WHERE"), { target: { value: "id < 0" } });
     click(button("Apply"));
     expect(await screen.findByText("No rows match the filter.")).toBeTruthy();
     click(button("Clear filter"));
     expect(await screen.findByText("note 0")).toBeTruthy();
-    expect(screen.queryByLabelText("WHERE")).toBeNull();
+    expect((screen.getByLabelText("WHERE") as HTMLInputElement).value).toBe("");
   });
 
   it("speaks of a view as a view", async () => {

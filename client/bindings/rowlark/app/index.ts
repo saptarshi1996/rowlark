@@ -9,6 +9,7 @@ export {
 export type {
     Cell,
     Column,
+    CommitResult,
     Connection,
     Database,
     Folder,
@@ -20,6 +21,7 @@ export type {
     Recent,
     Ref,
     Result,
+    Review,
     Row,
     Schema,
     Source,

@@ -2,7 +2,7 @@
 // for in blocks, so memory does not grow with the size of a table.
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { mapping } from "./scroll";
-import { Nothing } from "./ui";
+import { Icon, Nothing } from "./ui";
 import type { Column, Row } from "./types";
 
 export const ROW = 32;
@@ -28,16 +28,17 @@ interface Props {
   rowAt: (i: number) => Row | undefined;
   need?: (first: number, last: number) => void;
   numbered?: boolean;
-  sort?: { col: number; desc: boolean };
-  onSort?: (col: number) => void;
   edit?: Edit;
   onCopy?: (row: Row, col: number) => void;
+  onView?: (row: Row, col: number) => void; // Space: look at the whole value
+  onUndo?: () => void; // ⌘Z: take back the last edit
+  flag?: { row: number; col: number }; // the cell a server refused, by row id
   onMenu?: (row: Row, col: number, x: number, y: number, startEdit: () => void) => void;
   reset?: string | number; // changes when other rows take these positions
   empty?: ReactNode; // shown when there are no rows
 }
 
-export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit, onCopy, onMenu, reset, empty = <Nothing title="No rows" /> }: Props) {
+export function Grid({ columns, count, rowAt, need, numbered, edit, onCopy, onView, onUndo, flag, onMenu, reset, empty = <Nothing title="No rows" /> }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ top: 0, offset: 0 }); // the scrollbar, and where that is in the rows
   const now = useRef(at); // the same, for events that arrive before the next draw
@@ -75,7 +76,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, view]);
 
-  // A different filter or sort puts other rows at these positions, so what was
+  // A different filter puts other rows at these positions, so what was
   // selected is gone and reading starts at the top. A count that only grows or
   // gets known changes neither.
   useEffect(() => {
@@ -123,8 +124,8 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
   if (longest.current.names !== names) longest.current = { names, chars: [] };
   const chars = longest.current.chars;
   columns.forEach((c, i) => {
-    // 2 more for the header's sort arrow.
-    let most = Math.max(chars[i] ?? 0, c.chars, c.name.length + 2);
+    // 2 more for the key that marks the primary key.
+    let most = Math.max(chars[i] ?? 0, c.chars, c.name.length + (c.key ? 2 : 0));
     for (let r = first; r < last; r++) {
       const cell = rowAt(r)?.cells[i];
       if (cell) most = Math.max(most, cell.null ? 4 : cell.text.length);
@@ -171,16 +172,29 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
       return;
     }
     const moves: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    if (e.key === "Enter" && edit) {
+    if ((e.key === "Enter" || e.key === "F2") && edit) {
       e.preventDefault();
       setEditing(true);
+    } else if (e.key === " " && row && onView) {
+      e.preventDefault();
+      onView(row, sel.col);
+    } else if (e.metaKey && e.key === "z" && onUndo) {
+      e.preventDefault();
+      onUndo();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      move(0, e.shiftKey ? -1 : 1);
     } else if (moves[e.key]) {
       e.preventDefault();
-      const [dr, dc] = moves[e.key];
-      const next = { row: Math.max(0, Math.min(count - 1, sel.row + dr)), col: Math.max(0, Math.min(columns.length - 1, sel.col + dc)) };
-      setSel(next);
-      reveal(next.row);
+      move(...moves[e.key]);
     }
+  }
+
+  function move(dr: number, dc: number) {
+    if (!sel) return;
+    const next = { row: Math.max(0, Math.min(count - 1, sel.row + dr)), col: Math.max(0, Math.min(columns.length - 1, sel.col + dc)) };
+    setSel(next);
+    reveal(next.row);
   }
 
   function menu(e: MouseEvent, row: Row, r: number, col: number) {
@@ -200,11 +214,18 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
         {columns.map((column, c) => {
           const cell = row?.cells[c];
           const cur = on && sel.col === c;
-          const classes = [cell?.null && "null", cur && "cur", cell?.edited && "edited"].filter(Boolean).join(" ");
+          const refused = !!row && flag?.row === row.id && flag.col === c;
+          const classes = [cell?.null && "null", cur && "cur", cell?.edited && "edited", refused && "bad"].filter(Boolean).join(" ");
+          // What an edited cell held before is a hover away.
+          const was = cell?.edited ? `Was: ${cell.wasNull ? "NULL" : cell.was}` : undefined;
           return (
-            <td key={c} className={classes || undefined} onClick={() => row && pick(i, c)} onContextMenu={(e) => row && menu(e, row, i, c)}>
+            <td key={c} className={classes || undefined} title={was} onClick={() => row && pick(i, c)} onContextMenu={(e) => row && menu(e, row, i, c)}>
               {cur && editing && row && edit ? (
-                <CellEditor label={column.name} row={row} col={c} edit={edit} done={() => { setEditing(false); box.current?.focus(); }} />
+                <CellEditor label={column.name} row={row} col={c} edit={edit} done={(step) => {
+                  setEditing(false);
+                  box.current?.focus();
+                  if (step) move(0, step);
+                }} />
               ) : cell ? (cell.null ? "NULL" : oneLine(cell.text)) : ""}
             </td>
           );
@@ -222,10 +243,10 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
         </colgroup>
         <thead>
           <tr>
-            {numbered && <th />}
+            {numbered && <th className="gut" />}
             {columns.map((c, i) => (
-              <th key={i} onClick={() => onSort?.(i)} aria-sort={sort?.col === i ? (sort.desc ? "descending" : "ascending") : undefined}>
-                <b>{c.name}{sort?.col === i && (sort.desc ? " ▼" : " ▲")}</b>
+              <th key={i}>
+                <b title={c.key ? "Primary key" : undefined}>{c.key && <Icon name="key" />}{c.name}</b>
                 <i className="grip" onPointerDown={(e) => resize(e, i)} onClick={(e) => e.stopPropagation()} />
               </th>
             ))}
@@ -245,7 +266,7 @@ export function Grid({ columns, count, rowAt, need, numbered, sort, onSort, edit
 const oneLine = (text: string) => text.replace(/\r?\n/g, "↵");
 
 // A textarea, not an input: an input silently drops line breaks.
-function CellEditor({ label, row, col, edit, done }: { label: string; row: Row; col: number; edit: Edit; done: () => void }) {
+function CellEditor({ label, row, col, edit, done }: { label: string; row: Row; col: number; edit: Edit; done: (step?: 1 | -1) => void }) {
   const area = useRef<HTMLTextAreaElement>(null);
   const loaded = useRef<{ shown: string; crlf: boolean } | null>(null);
   const finished = useRef(false);
@@ -263,14 +284,14 @@ function CellEditor({ label, row, col, edit, done }: { label: string; row: Row; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function finish(save: boolean) {
+  function finish(save: boolean, step?: 1 | -1) {
     if (finished.current) return;
     finished.current = true;
     const was = loaded.current;
     const text = area.current!.value;
     // An untouched editor changes nothing, so NULL does not silently become ''.
     if (save && was && text !== was.shown) edit.save(row, col, was.crlf ? text.replace(/\n/g, "\r\n") : text);
-    done();
+    done(step);
   }
 
   return (
@@ -284,6 +305,10 @@ function CellEditor({ label, row, col, edit, done }: { label: string; row: Row; 
         else if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           finish(true);
+        } else if (e.key === "Tab") {
+          // Saves, and goes on to the next cell, like a spreadsheet.
+          e.preventDefault();
+          finish(true, e.shiftKey ? -1 : 1);
         }
       }}
     />

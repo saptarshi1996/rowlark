@@ -79,21 +79,17 @@ func TestDuplicateDiscard(t *testing.T) {
 
 func TestView(t *testing.T) {
 	tb := fixture()
-	rows, err := tb.View("amt > 2 AND ok = 'false'", -1, false)
+	rows, err := tb.View("amt > 2 AND ok = 'false'")
 	if err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
 	}
 	// Exact comparison: these differ only beyond float64 precision.
-	rows, _ = tb.View("", 0, false)
-	if tb.Rows[rows[0]].Values[0].Text != "9007199254740992" {
-		t.Fatal("sort")
-	}
-	rows, _ = tb.View("", 0, true)
-	if tb.Rows[rows[0]].Values[0].Text != "9007199254740993" {
-		t.Fatal("sort desc")
+	rows, _ = tb.View("id = 9007199254740993")
+	if len(rows) != 1 || rows[0] != 0 {
+		t.Fatal("exact", rows)
 	}
 	for _, bad := range []string{"nope = 1", "garbage"} {
-		if _, err := tb.View(bad, -1, false); err == nil {
+		if _, err := tb.View(bad); err == nil {
 			t.Fatal(bad)
 		}
 	}

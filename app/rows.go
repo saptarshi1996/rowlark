@@ -1,6 +1,6 @@
 package app
 
-// Rows of tables on a server. The database filters, sorts and counts; this
+// Rows of tables on a server. The database filters and counts; this
 // keeps the blocks near what is on screen, for copying whole values.
 
 import (
@@ -18,7 +18,8 @@ const keptBlocks = 8 // more than the window holds, so it never asks in vain
 
 // fetched is what was lately read of one table.
 type fetched struct {
-	asked   Query // the filter and sort the blocks belong to
+	asked   string // the filter the blocks belong to
+	keyAt   []int  // where the primary key's columns are; none for a table without one
 	columns []db.Column
 	chars   []int // column widths, set once so that scrolling does not move them
 	blocks  map[int][][]db.Value
@@ -59,34 +60,16 @@ func (s *Service) read(ctx context.Context, r Ref, q Query) Page {
 		q.Limit = maxBlock
 	}
 	q.Offset = max(0, q.Offset)
-	asked := Query{Where: q.Where, Sort: q.Sort, Desc: q.Desc}
+	asked := q.Where
 	query := tableQuery(r, q.Where)
-	query.Desc, query.Offset, query.Limit = q.Desc, q.Offset, q.Limit
+	query.Offset, query.Limit = q.Offset, q.Limit
 
 	s.mu.Lock()
 	d := s.live[r.Conn]
 	dialect := s.dialect(r.Conn)
-	var columns []db.Column
-	if f := s.fetched[key(r)]; f != nil {
-		columns = f.columns
-	}
 	s.mu.Unlock()
 	if d == nil {
 		return failed(errNotConnected)
-	}
-	// The window names the column to sort by with its number in what it was
-	// last given. After a reconnect those names have to be read again.
-	if q.Sort >= 0 && columns == nil {
-		first := tableQuery(r, q.Where)
-		first.Limit = 1
-		block, err := d.ReadRows(ctx, first)
-		if err != nil {
-			return failed(err)
-		}
-		columns = block.Columns
-	}
-	if q.Sort >= 0 && q.Sort < len(columns) {
-		query.Sort = columns[q.Sort].Name
 	}
 	block, err := d.ReadRows(ctx, query)
 	if err != nil {
@@ -114,7 +97,17 @@ func (s *Service) read(ctx context.Context, r Ref, q Query) Page {
 		delete(f.blocks, furthest)
 	}
 
+	f.keyAt = keyPositions(block.Columns, block.Key)
 	p := Page{Columns: []Column{}, Rows: cellRows(block.Rows, q.Offset, dialect), Matched: -1, Total: -1}
+	s.overlay(r, f, block.Rows, p.Rows)
+	p.Unsaved = s.staged[key(r)].count()
+	// Only a table with a primary key can have its rows told apart.
+	if r.Kind == string(model.Tables) {
+		p.Editable = len(f.keyAt) > 0
+		if !p.Editable {
+			p.ReadOnly = "this table has no primary key"
+		}
+	}
 	if len(block.Rows) < q.Limit {
 		p.Matched = q.Offset + len(block.Rows) // the table ends here
 	}
@@ -122,7 +115,8 @@ func (s *Service) read(ctx context.Context, r Ref, q Query) Page {
 		f.chars = widths(block.Columns, p.Rows)
 	}
 	for i, c := range block.Columns {
-		column := Column{Name: c.Name, Type: c.Type, Numeric: c.Numeric, Chars: utf8.RuneCountInString(c.Name)}
+		// A server's NOT NULL is its own to enforce, so nothing is held back here.
+		column := Column{Name: c.Name, Type: c.Type, Numeric: c.Numeric, Nullable: true, Key: slices.Contains(f.keyAt, i), Chars: utf8.RuneCountInString(c.Name)}
 		if f.chars != nil {
 			column.Chars = f.chars[i]
 		}
@@ -168,7 +162,7 @@ func (s *Service) Count(ctx context.Context, r Ref, where string) (int, error) {
 	s.mu.Lock()
 	if s.sample() {
 		defer s.mu.Unlock()
-		ids, err := s.table(r).View(where, -1, false)
+		ids, err := s.table(r).View(where)
 		return len(ids), err
 	}
 	d := s.live[r.Conn]
@@ -202,9 +196,19 @@ func (s *Service) row(r Ref, id int) (*fetched, []db.Value, error) {
 func (s *Service) serverValue(r Ref, id, col int) (Cell, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, values, err := s.row(r, id)
+	f, values, err := s.row(r, id)
 	if err != nil || col < 0 || col >= len(values) {
 		return Cell{}, errors.New("that row is no longer loaded")
+	}
+	// An edited cell is read back as it was edited, whole.
+	if st := s.staged[key(r)]; st != nil && len(f.keyAt) > 0 {
+		if sr := st.rows[rowKey(f.keyCells(values))]; sr != nil {
+			for _, c := range sr.sets {
+				if f.column(c.Column) == col {
+					return Cell{Text: c.Text, Null: c.Null, Edited: true}, nil
+				}
+			}
+		}
 	}
 	if v := values[col]; v.Kind != db.Null {
 		return Cell{Text: shown(v, s.dialect(r.Conn), 0)}, nil
