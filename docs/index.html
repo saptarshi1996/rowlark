@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rowlark: a fast, small desktop database client</title>
+<meta name="description" content="A fast, small desktop database client for macOS. PostgreSQL, MySQL and MariaDB today, more to come.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<meta name="color-scheme" content="dark">
+<style>
+  /* The same palette as the app, which is dark only. */
+  :root {
+    --bg: #14161b; --side: #191c22; --raised: #262a33; --line: #2c313b;
+    --text: #eef0f5; --text2: #c9ced9; --muted: #929aab;
+    --accent: #6ea8fe; --on-accent: #08111f; --warn: #f2b45c;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--ui); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); }
+  main { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+  header.hero { text-align: center; padding: 72px 0 40px; }
+  .logo { width: 112px; height: 112px; }
+  h1 { margin: 16px 0 8px; font-size: 44px; letter-spacing: -0.02em; line-height: 1.15; }
+  .tag { margin: 0 auto; max-width: 34em; color: var(--text2); font-size: 20px; }
+  .get { margin: 32px 0 8px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--raised); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .fine { color: var(--muted); font-size: 14px; }
+  .shot { margin: 40px 0 0; }
+  .shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .shot figcaption { margin-top: 8px; text-align: center; }
+  section { padding: 56px 0 0; }
+  h2 { margin: 0 0 20px; font-size: 28px; letter-spacing: -0.01em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  .card { background: var(--side); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--text2); font-size: 15px; }
+  .note { background: var(--side); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 8px; padding: 16px 20px; }
+  .note p { margin: 0 0 8px; }
+  .note p:last-child { margin: 0; }
+  ol { padding-left: 22px; margin: 8px 0 0; }
+  li { margin: 4px 0; }
+  kbd, code { font: 0.9em var(--mono); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  footer { margin-top: 72px; padding: 24px 0 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; text-align: center; }
+  @media (max-width: 560px) { h1 { font-size: 34px; } .tag { font-size: 18px; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <img class="logo" src="icon.svg" alt="">
+    <h1>Rowlark</h1>
+    <p class="tag">A fast, small desktop database client. No bundled browser, always dark, and your SQL runs exactly as you wrote it.</p>
+    <div class="get">
+      <a class="btn primary" href="https://github.com/saptarshi1996/rowlark/releases/latest/download/Rowlark-arm64.dmg">Download for macOS</a>
+      <a class="btn" href="https://github.com/saptarshi1996/rowlark">View on GitHub</a>
+    </div>
+    <p class="fine">Apple Silicon, macOS 13 or newer. About 6 MB. Early preview.</p>
+    <figure class="shot">
+      <img src="screenshot.png" width="900" alt="Rowlark showing the users table, with the database tree on the left">
+      <figcaption class="fine">Shown with the built-in sample data.</figcaption>
+    </figure>
+  </header>
+
+  <section aria-labelledby="what">
+    <h2 id="what">What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>PostgreSQL, MySQL and MariaDB</h3><p>Connect with TLS. Passwords are kept only in the macOS Keychain. More databases will be added.</p></div>
+      <div class="card"><h3>Big tables stay fast</h3><p>Rows load in blocks as you scroll, so memory does not grow with the table. The server does the filtering.</p></div>
+      <div class="card"><h3>Edit cells safely</h3><p>Change values in the grid, review the exact SQL, then commit everything in one transaction. If the server refuses any change, nothing is saved.</p></div>
+      <div class="card"><h3>Values as stored</h3><p>Big integers, decimals, JSON and timestamps are shown as the server wrote them, never rounded or reformatted.</p></div>
+      <div class="card"><h3>A SQL tab that gets out of the way</h3><p>Syntax colours, cancel, the server's own errors and warnings, and transaction state. Sorting is just <code>ORDER BY</code>.</p></div>
+      <div class="card"><h3>Keyboard first</h3><p>Move with the arrow keys, edit with <kbd>Return</kbd>, read a whole value with <kbd>Space</kbd>, search with <kbd>⌘P</kbd>, commit with <kbd>⌘S</kbd>.</p></div>
+      <div class="card"><h3>Structure and source</h3><p>Columns, indexes, constraints, foreign keys and triggers, and the definitions of views, functions and types.</p></div>
+      <div class="card"><h3>A prompt, not a wall</h3><p>You are asked before <code>DROP</code>, <code>TRUNCATE</code>, or a <code>DELETE</code> or <code>UPDATE</code> with no <code>WHERE</code>. Permissions stay the database's job.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="open">
+    <h2 id="open">Opening it the first time</h2>
+    <div class="note">
+      <p>Rowlark is not signed with an Apple developer certificate yet, so macOS will refuse to open it the first time.</p>
+      <ol>
+        <li>Open the downloaded <code>.dmg</code> and drag Rowlark into Applications.</li>
+        <li>Open Rowlark. When macOS says it can't be opened, click <strong>Done</strong>.</li>
+        <li>Go to <strong>System Settings → Privacy &amp; Security</strong>, scroll down, and click <strong>Open Anyway</strong>.</li>
+      </ol>
+    </div>
+  </section>
+
+  <footer>
+    <p>Rowlark is in early development. The source is on <a href="https://github.com/saptarshi1996/rowlark">GitHub</a>. No license has been chosen yet, so all rights are reserved.</p>
+  </footer>
+</main>
+</body>
+</html>
