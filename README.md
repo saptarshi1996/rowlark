@@ -22,7 +22,11 @@
 - **Connections** with TLS, saved on your Mac. Passwords go only into the macOS Keychain.
 - **Browsing** by database, schema and object, with quick search (⌘P).
 - **Large tables** load in blocks as you scroll. The server does the filtering; to sort, write `ORDER BY` in the SQL tab.
-- **SQL** runs exactly as you typed it, with cancel, server errors, notices and transaction state.
+- **Editing cells.** Change values in the grid, review the exact SQL, then commit everything in one transaction. Rows are found by their primary key, and if the server refuses any change, nothing is saved. Tables without a primary key are read-only. There is no UI for adding or deleting rows, or for changing structure: use the SQL tab.
+- **Filter bar** with a `WHERE` condition, or right-click a cell to filter by its value.
+- **Keyboard:** arrows, Enter or F2 to edit, Tab to move on, Space to read a whole value, ⌘Z to undo an edit, ⌘S to commit.
+- **Structure and source.** Columns, indexes, constraints, foreign keys and triggers, and the definitions of views, functions, sequences and types.
+- **SQL** with highlighting, run exactly as you typed it, with cancel, server errors, warnings and notices, and transaction state.
 - **Values as stored.** Big integers, decimals, JSON and timestamps are shown as the server wrote them.
 - **A prompt before `DROP`, `TRUNCATE`, and `DELETE` or `UPDATE` without `WHERE`.** Permissions stay the database's job.
 - **Small.** Go and the system's own web view; no browser is bundled. Always dark.
@@ -75,7 +79,7 @@ go test ./...                    # Go tests without databases
 scripts/gen-bindings.sh          # after changing app/
 ```
 
-The database tests need Docker or Colima. The test servers use `rowlark` / `rowlark` and the database `rowlark_test`.
+The database tests need Docker or Colima. The test servers use `rowlark` / `rowlark` and the database `rowlark_test`. `scripts/seed-test-data.sh` adds sample tables to the MySQL and MariaDB ones to try the app on.
 
 ```sh
 scripts/gen-test-certs.sh
