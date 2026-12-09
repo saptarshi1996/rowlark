@@ -47,7 +47,8 @@ jobs:
 
   # The app itself, built the way it ships, and a known-vulnerability scan.
   app:
-    runs-on: macos-latest
+    # Not macos-latest (26): jobs were often never given a machine of that kind.
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
